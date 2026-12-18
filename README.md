@@ -114,6 +114,14 @@ sudo npx qubesight install        # Node.js 20 or newer
 sudo pipx run qubesight install   # Python 3.9 or newer, with OpenSSL 3
 ```
 
+To install from the browser instead of the terminal, add `-- --web`. The launcher then starts the web installer and prints a
+link; open it in your browser and follow the steps there. The web installer needs Node.js 20 or newer on the server:
+
+```bash
+sudo npx qubesight install -- --web
+sudo pipx run qubesight install -- --web
+```
+
 The address always serves the newest release (`https://updates.qubesight.io/install/latest.json` names it). How to verify the
 signature and install: [on-premises installation guide](https://qubesight.io/docs/installation/on-premises/) (all guides:
 [qubesight.io/docs](https://qubesight.io/docs/)).
