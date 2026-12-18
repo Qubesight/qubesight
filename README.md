@@ -106,6 +106,14 @@ curl -fLO https://updates.qubesight.io/install/qubesight-latest.tar.gz.sha256.si
 sha256sum -c qubesight-latest.tar.gz.sha256
 ```
 
+Or let the launcher do it: it downloads the same package, checks the checksum and the release signature, and starts the
+installer. Run it on the Linux server:
+
+```bash
+sudo npx qubesight install        # Node.js 20 or newer
+sudo pipx run qubesight install   # Python 3.9 or newer, with OpenSSL 3
+```
+
 The address always serves the newest release (`https://updates.qubesight.io/install/latest.json` names it). How to verify the
 signature and install: [on-premises installation guide](https://qubesight.io/docs/installation/on-premises/) (all guides:
 [qubesight.io/docs](https://qubesight.io/docs/)).
