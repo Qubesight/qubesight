@@ -1,0 +1,716 @@
+# qs-ingest-allowlist: {{.Gate.Marker}}
+# The marker above is the summary of the ingest source allow list built into the configuration (Assurance -> Ingest Sources). The control plane compares it with the list in PostgreSQL
+# and regenerates the configuration if they differ; do not delete this line when editing by hand.
+# qs-config-hash: __QS_CFG_HASH__
+# The summary above is the content digest of the configuration written by the control plane; qs_metrics_tag adds it to every metric as the qs_cfg label. The update
+# service and the control plane compare the two: if Vector could not load this file (e.g. disk buffer lock) it is restarted (vectorcheck).
+# Vector's persistent state directory: the disk buffer of the Kafka output is kept here (docker-compose: vector_data volume). Events that could not yet be written to Kafka
+# are preserved across a restart too (lossless ingest, 2.0.102).
+data_dir: "/var/lib/vector"
+sources:
+  syslog_in:
+    type: "socket"
+    address: "0.0.0.0:5140"
+    mode: "tcp"
+    # Stop and reload (2.0.141): a sender that keeps ONE connection open (rsyslog, syslog-ng, a Guardium appliance) held the stop of this container until Docker killed it
+    # (the default is 30 s, equal to the compose stop_grace_period, so the process was killed in the middle of its flush: measured 25-88 events lost at 1000 events/s). Open
+    # connections now get 2 s to finish after the stop begins, then Vector closes them and exits by itself.
+    shutdown_timeout_secs: 2
+    decoding:
+      codec: "bytes"
+
+  # Vector's own metrics. The worker reads them from qs_metrics_out every 30 s: an event dropped because it could not be written to Kafka = log loss (Pipeline -> Flow
+  # "loss" count + critical "Platform component" alarm; worker/vectordrops.go). The port is open only on the container network.
+  qs_internal_metrics:
+    type: "internal_metrics"
+    scrape_interval_secs: 15
+{{- if .Ingest}}
+
+  # TLS syslog (external ingest TLS, RFC 5425 port 6514; docs/CLUSTER.md). The certificate is issued from the installation's root certificate (senders trust the root:
+  # Guardium "store remotelog add encrypted daemon.all <address>:6514 tcp"); a client certificate is not requested.
+  syslog_tls_in:
+    type: "socket"
+    address: "0.0.0.0:6514"
+    mode: "tcp"
+    shutdown_timeout_secs: 2 # same reason as syslog_in
+    tls:
+      enabled: true
+      crt_file: "/etc/vector/ingest-tls/server.crt"
+      key_file: "/etc/vector/ingest-tls/server.key"
+      verify_certificate: false
+    decoding:
+      codec: "bytes"
+{{- end}}
+
+transforms:
+  # Summary of the loaded configuration: the qs_cfg label on Vector's own metrics (metrics only; log events do not enter this transform).
+  qs_metrics_tag:
+    type: "remap"
+    inputs: ["qs_internal_metrics"]
+    source: '.tags.qs_cfg = "__QS_CFG_HASH__"'
+
+  # Ingest source gate. The socket source (TCP) writes the address of the connection's far end (without the port) into the .host field; event content cannot change it.
+  # QubeSight's own internal forwarding (the SNMP listener, reprocessing from quarantine) comes from the container network and its address is not fixed: these lines
+  # arrive with the prefix "QSINT:<token> ", the prefix is removed in every mode (it does not land in the raw record) and a line counts as internal forwarding only if the token is correct.
+  # While the allow list is "enforce", a line from an address not in the list is not parsed: source_route separates it, rejected_summary counts it per address and
+  # writes a small summary record to Kafka (the worker processes it into the ingest_source_seen table, it does not write it as an event).
+{{- if .Ingest}}
+  syslog_tls_tag:
+    type: "remap"
+    inputs: ["syslog_tls_in"]
+    source: |
+      .qs_tls = true
+
+{{- end}}
+  source_gate:
+    type: "remap"
+    inputs: ["syslog_in"{{if .Ingest}}, "syslog_tls_tag"{{end}}]
+    source: |
+      peer = string(.host) ?? ""
+      internal = false
+      gm = string(.message) ?? ""
+      if starts_with(gm, "QSINT:") {
+          qi = parse_regex(gm, r'(?s)^QSINT:(?P<t>[0-9a-f]{64}) (?P<rest>.*)$') ?? {}
+          if exists(qi.t) {
+              .message = qi.rest
+              {{- if .Gate.Token}}
+              internal = qi.t == "{{.Gate.Token}}"
+              {{- end}}
+          }
+      }
+      # Reprocessing from the unrecognised logs queue (POST /api/v1/system/policies/reprocess): the internal forwarding line arrives with the prefix "QSRQ:<queue id>:<arrival ms>:<source b64> ".
+      # The prefix is removed; the identity, the moment the line first entered the queue and the source are carried to the event (the worker derives the event identity from the queue identity,
+      # deletes the queue line only once the event or the re-quarantine is durably written; a line without a timestamp takes the first arrival time). On a line without a token
+      # (external) the prefix is left untouched and no qs_rq_* field is created.
+      del(.qs_rq_id)
+      del(.qs_rq_ms)
+      del(.qs_rq_src)
+      if internal && starts_with(string(.message) ?? "", "QSRQ:") {
+          rq = parse_regex(string(.message) ?? "", r'(?s)^QSRQ:(?P<id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):(?P<ms>[0-9]{1,15}):(?P<src>[A-Za-z0-9_=-]{0,400}) (?P<rest>.*)$') ?? {}
+          if exists(rq.id) {
+              .message = rq.rest
+              .qs_rq_id = rq.id
+              .qs_rq_ms = rq.ms
+              .qs_rq_src = rq.src
+          }
+      }
+      .qs_via = if internal { "internal" } else { "socket" }
+      {{- if .Ingest}}
+      tls_in = .qs_tls == true
+      del(.qs_tls)
+      if tls_in && !internal { .qs_via = "tls" }
+      {{- end}}
+      {{- if .Route}}
+      {{- if .Gate.Enforce}}
+      allowed = internal
+      {{- range .Gate.CIDRs}}
+      if !allowed { allowed = ip_cidr_contains("{{.}}", peer) ?? false }
+      {{- end}}
+      {{- else}}
+      allowed = true
+      {{- end}}
+      {{- if .PlainBlocked}}
+      # Plain external inputs are closed (external ingest TLS "only"): a plain line arriving from the network on 5140 is rejected and counted as an ingest source rejection; internal
+      # forwarding (QSINT) and the TLS input are accepted.
+      if !internal && !tls_in { allowed = false }
+      {{- end}}
+      .qs_source_allowed = allowed
+      {{- end}}
+{{- if .Route}}
+
+  source_route:
+    type: "route"
+    inputs: ["source_gate"]
+    route:
+      allowed: ".qs_source_allowed == true"
+
+  rejected_sources:
+    type: "remap"
+    inputs: ["source_route._unmatched"]
+    source: |
+      ts = to_unix_timestamp(now(), unit: "milliseconds")
+      . = {"qs_source_stat": "rejected", "transport": "syslog", "source_ip": string(.host) ?? "", "count": 1, "first_ms": ts, "last_ms": ts}
+
+  # Summary per address: one record after at most 5 s of silence or 10000 lines (under flood, Kafka gets one write per summary, not per line).
+  # 2.0.108: 30 s -> 5 s (so that the "Rejected sources" card fills immediately).
+  rejected_summary:
+    type: "reduce"
+    inputs: ["rejected_sources"]
+    group_by: ["source_ip"]
+    max_events: 10000
+    expire_after_ms: 5000
+    flush_period_ms: 1000
+    merge_strategies:
+      count: "sum"
+      first_ms: "min"
+      last_ms: "max"
+{{- end}}
+
+  parse_raw:
+    type: "remap"
+    inputs: [{{if .Route}}"source_route.allowed"{{else}}"source_gate"{{end}}]
+    source: |
+      msg = string!(.message)
+
+      # Delimiters: control characters (VRL has no \u escape). Client text (SQL, program name) cannot carry them: the listener (internal/snmpd flattenLine) converts control characters to spaces,
+      # and in directly received input they are cleaned here. A printable delimiter (such as "⟦B⟧") could be written in client text and break field parsing (the identity fields would be lost silently).
+      sb = decode_base64!("AQ==") # field boundary
+      sp = decode_base64!("Ag==") # a real "|" inside a value
+      sq = decode_base64!("Aw==") # a real double quote inside a value: so that parse_key_value's quoted-value rule does not swallow the "|" and "=" transition
+      pm = replace(msg, r'[\x01-\x03]', " ")
+
+      parsed = {}
+      # The same key appearing several times (repeated in the template or a "|key=value" imitation in client text) produces an array in VRL; the first value is used and the event is flagged.
+      # Keys are reduced to a single form independent of case and underscores WHEN SEARCHED for in the text (src = SRC = src_ = _src): a key duplicated by a spelling difference also counts as a duplicate
+      # (otherwise the spelling that came later in the order would silently win).
+      dup_keys = []
+      embedded = []
+      parse_failed = false
+      # When user parsing rules (template) map a JSON key to a column, the source key (with its canonical name) is added here; a mapped key does not fall into extra_fields again.
+      mapped_src = []
+
+      # The format is chosen by the FIRST marker in the text: client text such as SQL may contain "LEEF:" or "{"; a marker appearing later cannot determine the format (a "LEEF:..." line embedded in a JSON event could not overwrite the real fields).
+      # LEEF is chosen only if a "LEEF:" occurs and no "{" comes before the first one: written with boolean functions only. The earlier form compared find() results with -1,
+      # but VRL 0.28 (Vector 0.51) made find() return null instead of -1 when there is no match, and that comparison no longer compiles; this form compiles and behaves the same
+      # on Vector 0.38 and on every later version (docs/plans/VECTOR_UPGRADE_2_0_141.md).
+      use_leef = match(pm, r'^[^{]*LEEF:')
+      has_brace = contains(pm, "{")
+
+      # LEEF (Guardium alerter SNMP/e-mail/syslog): LEEF:version|vendor|product|product-version|event|ext
+      # The k=v pairs in the extension are separated by pipes; product (Guardium) becomes log_source. If the line arrived with a syslog prefix (<pri> date host) it skips to the LEEF part.
+      # Guardium %%VARIABLES print the value as it is (unescaped). The field boundary is only the "|key=" pattern (other | characters in values are part of the value) AND SQL IS THE LAST FIELD:
+      # everything after the first "sql=" (sql_query / SQLString) boundary is SQL itself, even if "|key=" appears inside it. This way legitimate SQL such as "first||last='x'" is not cut, and
+      # "|dbUser=admin" or "|x=1 UNION SELECT ..." embedded in SQL by the client cannot open a field or divert the rest of the SQL to another column.
+      if use_leef {
+          leef = parse_regex(pm, r'LEEF:(?P<leef_version>[^|]*)\|(?P<vendor>[^|]*)\|(?P<product>[^|]*)\|(?P<leef_severity>[^|]*)\|(?P<event_name>[^|]*)\|(?P<extension>.*)') ?? {}
+          if exists(leef.extension) {
+              ext = string!(leef.extension)
+              head = ext
+              sqlval = ""
+              has_sql = false
+              if match(ext, r'(?i)(?:^|\|)sql(?:_?query|_?string)?=') {
+                  cut = parse_regex(ext, r'(?i)^(?P<head>.*?)(?:^|\|)sql(?:_?query|_?string)?=(?P<sqlval>.*)$') ?? {}
+                  if exists(cut.sqlval) {
+                      head = string!(cut.head)
+                      sqlval = strip_whitespace(string!(cut.sqlval))
+                      has_sql = true
+                      # 2.0.107: the Guardium template may send fields AFTER sql too ("...|sql=GRANT ...|error=|ticketid="). The adjacent tail at the end of the SQL, made up only of
+                      # result/ticket fields (error/lastError: text containing no ';' or '|'; succeeded/recordsAffected/responseLength/
+                      # responseTime/returnedDataCount: a value without spaces; ticketId: identity format) is read as fields and does not join the SQL. If an identity/time/
+                      # sender/type key appears in the SQL the tail is not separated (the old rule: the whole is SQL, and the event is flagged with [QS EMBEDDED FIELD];
+                      # an identity imitation cannot open a field). If SQL is last, a "|" inside it (e.g. 'a|b', ||) stays as it is. The raw line is in raw_payload.
+                      if contains(sqlval, "|") {
+                          prot = parse_regex_all(downcase(replace(sqlval, "_", "")), r'\|(?P<k>dbuser|currentdbuser|src|clientip|srcport|clientport|dst|serverip|dstport|serverport|destip|destport|destinationip|destinationport|type|requesttype|ruleid|ruledesc|ruledescription|violationid|servertype|severity|classification|category|devtime|time|receipttime|receipttimemills|sqltimestamp|start|sessionstart|sessionstartmills|sessionid|constructid|usrname|appusername|sourceprogram|osuser|dbname|servicename|serverhostname|clienthostname|analyzedclientip|senderip|dbprotocol|dbprotocolversion|protocol|netprotocol|networkprotocol|verb|object|objects|objecttype|sqlnovalue|uidchain|compresseduidchain|program|processid|enduser|cicsuser|clientapplname|clientwrkstn|clientacctng|unitofwork|imspartarea|authorizationcode|appeventtype|eventdate|eventvaluenum|eventvaluestr|bindvarval|qssenderip|qstimesource|qstimeutc|qstimeoffsetmin|qseventkind|alertname|sql|sqlquery|sqlstring)=') ?? []
+                          if length(prot) == 0 {
+                              tl = parse_regex(sqlval, r'(?is)^(?P<s>.*?)(?P<t>(?:\|(?:error|last_?error)=[^|;]*|\|(?:succeeded|records_?affected|response_?length|response_?time|returned_?data_?count)=[0-9A-Za-z.:+\-]*|\|ticket_?id=[A-Za-z0-9._:/#\-]*)+)$') ?? {}
+                              if exists(tl.t) {
+                                  sqlval = strip_whitespace(string!(tl.s))
+                                  head = head + string!(tl.t)
+                              }
+                          }
+                      }
+                  }
+              }
+              lx = replace_with(head, r'(?:^|\|)(?P<k>[A-Za-z][A-Za-z0-9_]*)=') -> |m| { sb + downcase(replace(string!(m.captures[0]), "_", "")) + "=" }
+              lx = replace(lx, "|", sp)
+              lx = replace(lx, sb, "|")
+              if starts_with(lx, "|") {
+                  lx = slice!(lx, 1)
+              }
+              lx = replace(lx, "\"", sq)
+              leef_ext, kverr = parse_key_value(lx, key_value_delimiter: "=", field_delimiter: "|")
+              if kverr != null {
+                  leef_ext = {}
+                  parse_failed = true
+              }
+              dup_keys = keys(filter(leef_ext) -> |_k, v| { is_array(v) })
+              if length(dup_keys) > 0 {
+                  leef_ext = map_values(leef_ext) -> |v| { if is_array(v) { v[0] } else { v } }
+              }
+              if contains(lx, sp) || contains(lx, sq) {
+                  leef_ext = map_values(leef_ext) -> |v| { if is_string(v) { replace(replace(string!(v), sp, "|"), sq, "\"") } else { v } }
+              }
+              if has_sql {
+                  leef_ext.sql = sqlval
+                  # If an identity/time key imitation appears in the SQL text the event is flagged (it opens no field, but shows that the template carries fields after the SQL or an injection attempt).
+                  if contains(sqlval, "|") {
+                      hits = parse_regex_all(downcase(replace(sqlval, "_", "")), r'\|(?P<k>dbuser|currentdbuser|src|clientip|srcport|clientport|dst|serverip|dstport|serverport|destip|destport|destinationip|destinationport|type|requesttype|ruleid|ruledesc|ruledescription|violationid|servertype|severity|classification|category|devtime|time|receipttime|receipttimemills|sqltimestamp|start|sessionstart|sessionstartmills|sessionid|constructid|usrname|appusername|sourceprogram|osuser|dbname|servicename|serverhostname|clienthostname|analyzedclientip|senderip|dbprotocol|dbprotocolversion|protocol|netprotocol|networkprotocol|verb|object|objects|objecttype|sqlnovalue|succeeded|recordsaffected|responselength|responsetime|returneddatacount|uidchain|compresseduidchain|program|processid|enduser|cicsuser|clientapplname|clientwrkstn|clientacctng|unitofwork|imspartarea|authorizationcode|appeventtype|eventdate|eventvaluenum|eventvaluestr|bindvarval|error|lasterror|qssenderip|qstimesource|qstimeutc|qstimeoffsetmin|qseventkind|alertname)=') ?? []
+                      for_each(hits) -> |_i, h| { embedded = push(embedded, string!(h.k)) }
+                      embedded = unique(embedded)
+                  }
+              }
+              leef_ext.vendor = string!(leef.vendor)
+              leef_ext.product = string!(leef.product)
+              leef_ext.event_name = string!(leef.event_name)
+              # The 4th field of the LEEF 1.0 header is the product version ("11.0"); it is used only if it looks like a severity (INFO/HIGH...) and there is no severity in the extension.
+              if !exists(leef_ext.severity) && !match(string!(leef.leef_severity), r'^[0-9.]*$') {
+                  leef_ext.severity = string!(leef.leef_severity)
+              }
+              parsed = leef_ext
+          }
+      }
+
+      {{range .ParserRules}}
+      if parsed == {} {
+          parsed = parse_regex(msg, r'{{.RegexPattern}}') ?? {}
+          if parsed != {} {
+              parsed.matched_rule = "{{.Name}}"
+              parsed.product = "{{.Name}}" # we will store DB type in Name or RegexPattern appropriately
+              # Extract JSON if possible
+              if exists(parsed.json_payload) {
+                  json_data = parse_json(string(parsed.json_payload) ?? "{}") ?? {}
+                  parsed = merge!(parsed, json_data)
+                  
+                  # Apply Custom Mappings
+                  {{range $logField, $sysField := .FieldMappings}}
+                  if exists(json_data.{{$logField}}) {
+                      parsed.{{$sysField}} = string(json_data.{{$logField}}) ?? ""
+                      mapped_src = push(mapped_src, downcase(replace("{{$logField}}", "_", "")))
+                  }
+                  {{end}}
+              }
+              {{- if .KV}}
+              # Key=value body (Pipeline -> New rule wizard): the kv_payload group is split by structured delimiters, the mapping carries the log key to the canonical
+              # key (dbuser, src, sql...); unmapped keys are read with their canonical names or fall into extra_fields.
+              if exists(parsed.kv_payload) {
+                  kv_data = parse_key_value(string(parsed.kv_payload) ?? "", key_value_delimiter: "{{.KVValue}}", field_delimiter: "{{.KVField}}") ?? {}
+                  del(parsed.kv_payload)
+                  parsed = merge(parsed, kv_data)
+                  {{range $logField, $sysField := .FieldMappings}}
+                  if exists(kv_data.{{$logField}}) {
+                      parsed.{{$sysField}} = string(kv_data.{{$logField}}) ?? ""
+                      mapped_src = push(mapped_src, downcase(replace("{{$logField}}", "_", "")))
+                  }
+                  {{end}}
+              }
+              {{- end}}
+          }
+      }
+      {{end}}
+
+      # JSON template ({"time":"%%receiptTime","client_ip":"%%clientIP",...}): Guardium %%VARIABLES print the value without applying JSON escaping; a double quote in the SQL
+      # breaks the JSON, and a backslash ("C:\temp\file") would be read as a valid escape and silently changed (\t -> tab). Therefore a plain object whose values are only text
+      # ("key":" boundaries are found) is read as it is, unescaped, and SQL (sql_query) IS THE LAST FIELD (the rule in LEEF). A valid JSON containing numbers/arrays/nested objects is parsed
+      # strictly; but if it contains a duplicate key (strict parsing would choose the last: identity imitation with '","n":5,"db_user":"admin"...' embedded in SQL) the text-valued members are read with the first value.
+      json_auto = false
+      if parsed == {} && !use_leef && has_brace {
+          json_match = parse_regex(pm, r'(?P<json_payload>\{.*\})') ?? {}
+          if exists(json_match.json_payload) {
+              jtxt = string!(json_match.json_payload)
+              jhead = jtxt
+              jsqlval = ""
+              j_has_sql = false
+              if match(jtxt, r'(?i)(?:^\{\s*|"\s*,\s*)"sql(?:_?query|_?string)?"\s*:\s*"') {
+                  jcut = parse_regex(jtxt, r'(?i)^(?P<head>.*?)(?:^\{\s*|"\s*,\s*)"sql(?:_?query|_?string)?"\s*:\s*"(?P<sqlval>.*)"\s*\}\s*$') ?? {}
+                  if exists(jcut.sqlval) {
+                      jhead = string!(jcut.head)
+                      jsqlval = strip_whitespace(string!(jcut.sqlval))
+                      j_has_sql = true
+                  }
+              }
+              jx = replace_with(jhead, r'(?:^\{\s*|"\s*,\s*)"(?P<k>[A-Za-z_][A-Za-z0-9_]*)"\s*:\s*"') -> |m| { sb + downcase(replace(string!(m.captures[0]), "_", "")) + "=" }
+              jscan = {}
+              if contains(jx, sb) {
+                  if !j_has_sql {
+                      jx = replace(jx, r'"\s*\}\s*$', "")
+                  }
+                  jx = replace(jx, "|", sp)
+                  jx = replace(jx, sb, "|")
+                  if starts_with(jx, "|") {
+                      jx = slice!(jx, 1)
+                  }
+                  jx = replace(jx, "\"", sq)
+                  jscan, jkverr = parse_key_value(jx, key_value_delimiter: "=", field_delimiter: "|")
+                  if jkverr != null {
+                      jscan = {}
+                      parse_failed = true
+                  }
+                  dup_keys = keys(filter(jscan) -> |_k, v| { is_array(v) })
+                  if length(dup_keys) > 0 {
+                      jscan = map_values(jscan) -> |v| { if is_array(v) { v[0] } else { v } }
+                  }
+                  if contains(jx, sp) || contains(jx, sq) {
+                      jscan = map_values(jscan) -> |v| { if is_string(v) { replace(replace(string!(v), sp, "|"), sq, "\"") } else { v } }
+                  }
+              }
+              if j_has_sql {
+                  jscan.sql = jsqlval
+                  # If an identity/time imitation appears as a JSON member in the SQL text the event is flagged (the rule in LEEF).
+                  if contains(jsqlval, "\":") {
+                      jhits = parse_regex_all(downcase(replace(jsqlval, "_", "")), r'"(?P<k>dbuser|currentdbuser|src|clientip|srcport|clientport|dst|serverip|dstport|serverport|destip|destport|destinationip|destinationport|type|requesttype|ruleid|ruledesc|ruledescription|violationid|servertype|severity|classification|category|devtime|time|receipttime|receipttimemills|sqltimestamp|start|sessionstart|sessionstartmills|sessionid|constructid|usrname|appusername|sourceprogram|osuser|dbname|servicename|serverhostname|clienthostname|analyzedclientip|senderip|dbprotocol|dbprotocolversion|protocol|netprotocol|networkprotocol|verb|object|objects|objecttype|sqlnovalue|succeeded|recordsaffected|responselength|responsetime|returneddatacount|uidchain|compresseduidchain|program|processid|enduser|cicsuser|clientapplname|clientwrkstn|clientacctng|unitofwork|imspartarea|authorizationcode|appeventtype|eventdate|eventvaluenum|eventvaluestr|bindvarval|error|lasterror|qssenderip|qstimesource|qstimeutc|qstimeoffsetmin|qseventkind|alertname)"\s*:') ?? []
+                      for_each(jhits) -> |_i, h| { embedded = push(embedded, string!(h.k)) }
+                      embedded = unique(embedded)
+                  }
+              }
+              jd, jerr = parse_json(jtxt)
+              jd = object(jd) ?? {}
+              strict = false
+              if jerr == null && jd != {} {
+                  strict = length(filter(jd) -> |_k, v| { !is_string(v) }) > 0
+              }
+              if strict {
+                  sk = parse_regex_all(jtxt, r'(?:^\{\s*|[,{]\s*)"(?P<k>[A-Za-z_][A-Za-z0-9_]*)"\s*:') ?? []
+                  ck = []
+                  for_each(sk) -> |_i, h| { ck = push(ck, downcase(replace(string!(h.k), "_", ""))) }
+                  json_auto = true
+                  if length(unique(ck)) < length(ck) {
+                      parsed = jscan
+                      dup_keys = push(dup_keys, "(json)")
+                  } else {
+                      parsed = map_values(jd) -> |v| { if is_string(v) { v } else if is_null(v) { "" } else if is_object(v) || is_array(v) { encode_json(v) } else { to_string(v) ?? "" } }
+                  }
+              } else if jscan != {} {
+                  parsed = jscan
+                  json_auto = true
+              }
+          }
+      }
+
+      # The built-in JSON reader recognises only the Guardium/QubeSight JSON template: if none of its keys corresponds to a known column (DB user, SQL, client/server
+      # address, program, database, session, rule...) the line counts as UNRECOGNISED and goes to the queue; from there a rule is written with the wizard. Previously another
+      # product's JSON ({"username":...,"statement":...}) was written as a "Guardium / unknown / 127.0.0.1 / no SQL" event and the real fields stayed in additional_info.
+      if json_auto {
+          jkeys = keys(map_keys(parsed) -> |k| { downcase(replace(k, "_", "")) })
+          jknown = filter(jkeys) -> |_i, k| { includes(["dbuser", "currentdbuser", "sql", "sqlquery", "sqlstring", "sqlnovalue", "src", "clientip", "dst", "serverip", "destip", "destinationip", "servertype", "sourceprogram", "dbname", "servicename", "sessionid", "ruleid", "violationid", "osuser", "usrname", "appusername", "verb", "serverhostname", "clienthostname", "devtime", "sqltimestamp", "receipttime"], k) }
+          if length(jknown) == 0 {
+              parsed = {}
+          }
+          # Database audit export lines on the customer's own server (ClickHouse query_log/session_log, SQL Server sys.fn_get_audit_file, Oracle UNIFIED_AUDIT_TRAIL; tools/audit-export):
+          # because their column names (client_hostname, client_ip, SESSIONID...) collide with this reader's known keys they would be taken for a "Guardium" event if they arrive by syslog. They stay unrecognised (the worker recognises them or they go to the queue).
+          if (includes(jkeys, "eventtimemicroseconds") && (includes(jkeys, "queryid") || includes(jkeys, "authid"))) || (includes(jkeys, "actionid") && includes(jkeys, "sequencenumber") && includes(jkeys, "serverprincipalname")) || (includes(jkeys, "eventtimestamputc") && includes(jkeys, "dbusername") && includes(jkeys, "actionname")) {
+              parsed = {}
+          }
+      }
+
+      .is_parsed = (parsed != {}) && !parse_failed
+
+      # Fallback logic if no regex matched and no JSON was auto-detected
+      ext_str = string(parsed.extension) ?? ""
+
+      # Parse KV pairs using pipe as field delimiter
+      kv = parse_key_value(ext_str, key_value_delimiter: "=", field_delimiter: "|") ?? {}
+      if kv != {} {
+          .is_parsed = true
+      }
+
+      # Merge parsed and kv
+      kv = merge(kv, parsed)
+
+      # Key names are matched independent of case and underscores (clientIP = client_ip = ClientIP; AppEventType = app_event_type): the keys in the Guardium template
+      # are chosen by the user, so all are reduced to a single form. In the LEEF/JSON text paths the keys have already been reduced to this form above (no collision from spelling differences);
+      # in the strict JSON and user rule paths they are reduced here. Below, n.<name> is read with these reduced names.
+      n = map_keys(kv) -> |k| { downcase(replace(k, "_", "")) }
+
+      # Timestamps
+      # devTime is the Guardium unit's LOCAL time (no time zone). The SNMP listener (internal/snmpd) subtracts the time zone offset from the trap received at event time and adds UTC
+      # as qsTimeUtc at the START of the event, and ALWAYS writes qsTimeSource (devtime | received | none); this way sql_timestamp is on the same axis as the rows returned from the archive (UTC).
+      # Reserved qs* keys are trustworthy only with their first values (for duplicates the first value is used): a qsTimeUtc imitation seen later in client text (SQL, program name)
+      # is ineffective. If qs* keys EXIST (they came from the listener) the event time is determined ONLY by the listener: if qsTimeSource is "none" (no recognised time key in the template) a devTime/time key
+      # seen in the client text (e.g. the "2000-01-01T00:00:00Z" format the listener does not recognise) is not trusted and the ingest time is used. On lines without qs* keys
+      # (direct syslog/e-mail, the old listener format: devTimeUtc + devTimeSource) the client time is valid as before.
+      utc = ""
+      trust_client_time = true
+      if exists(n.qstimesource) {
+          trust_client_time = false
+          if (string(n.qstimesource) ?? "") == "devtime" || (string(n.qstimesource) ?? "") == "received" {
+              utc = string(n.qstimeutc) ?? ""
+          }
+      } else if (string(n.devtimesource) ?? "") == "devtime" || (string(n.devtimesource) ?? "") == "received" {
+          utc = string(n.devtimeutc) ?? ""
+      }
+      # Ingest time with milliseconds (it used to be rounded to the second: ".000").
+      now_ts = format_timestamp!(now(), format: "%Y-%m-%d %H:%M:%S%.3f")
+      # A line reprocessed from the queue (source_gate: qs_rq_ms): if the line has no time, the event time is the moment the line first reached QubeSight (not the reprocessing time).
+      rq_ms = to_int(.qs_rq_ms) ?? 0
+      if rq_ms > 0 {
+          now_ts = format_timestamp(from_unix_timestamp!(rq_ms, unit: "milliseconds"), format: "%Y-%m-%d %H:%M:%S%.3f") ?? now_ts
+      }
+      .event_time = if utc != "" { utc } else if trust_client_time { string(n.devtime) ?? string(n.time) ?? string(n.receipttime) ?? string(n.sqltimestamp) ?? now_ts } else { now_ts }
+      # If the line has no time of its own (event time = ingest time) the event identity was derived only from content (user, IP, SQL, session...) and the ingest time:
+      # lines arriving at the same time that differed only in an extra field got the same identity and collapsed into a SINGLE event (2.0.105 lab probe: 2431 lines -> 488 events,
+      # loss counter 0). Vector gives such a line its own identity (worker: source record identity). The identity is written with the event to the disk buffer and
+      # to Kafka: a redelivery by Vector or Kafka carries the same identity, so a repeat is still a single event.
+      # Lines that have a source time (Guardium LEEF devTime/qsTimeUtc etc.) continue to be deduplicated by content: a live event must get the same identity as the line restored
+      # from the archive the next day.
+      if .event_time == now_ts {
+          .sequence_or_offset = "vl:" + uuid_v4()
+      }
+      .sql_timestamp = .event_time
+      .time = if utc != "" { utc } else if trust_client_time { string(n.time) ?? string(n.receipttime) ?? string(n.devtime) ?? .event_time } else { .event_time }
+      .time_mills = string(n.receipttimemills) ?? string(n.timemills) ?? ""
+
+      # Log Source
+      src1 = string(n.servertype) ?? ""
+      src3 = string(parsed.product) ?? ""
+      if src1 != "" { .log_source = src1 } else if src3 != "" { .log_source = src3 } else { .log_source = "Guardium" }
+
+      # Network & Endpoints
+      .client_ip = string(n.src) ?? string(n.clientip) ?? "127.0.0.1"
+      .client_port = string(n.srcport) ?? string(n.clientport) ?? ""
+      .client_hostname = string(n.clienthostname) ?? ""
+      .analyzed_client_ip = string(n.analyzedclientip) ?? ""
+      .server_ip = string(n.dst) ?? string(n.serverip) ?? string(n.destip) ?? string(n.destinationip) ?? ""
+      .server_port = string(n.dstport) ?? string(n.serverport) ?? string(n.destport) ?? string(n.destinationport) ?? ""
+      .server_hostname = string(n.serverhostname) ?? ""
+      # The unit that sent the trap (qsSenderIP, first written by the listener); if unknown, the template's %%SenderIP (the S-TAP host) is used.
+      .sender_ip = if (string(n.qssenderip) ?? "") != "" { string!(n.qssenderip) } else { string(n.senderip) ?? "" }
+      .server_type = string(n.servertype) ?? ""
+      .service_name = string(n.servicename) ?? ""
+
+      # Identity & Users
+      .db_user = string(n.dbuser) ?? "unknown"
+      .current_db_user = string(n.currentdbuser) ?? ""
+      .app_user_name = string(n.usrname) ?? string(n.appusername) ?? ""
+      .source_program = string(n.sourceprogram) ?? ""
+      .program = string(n.program) ?? ""
+      .process_id = string(n.processid) ?? ""
+      .os_user = string(n.osuser) ?? ""
+      .end_user = string(n.enduser) ?? ""
+      .cics_user = string(n.cicsuser) ?? ""
+      .client_wrkstn = string(n.clientwrkstn) ?? ""
+      .client_applname = string(n.clientapplname) ?? ""
+      .client_acctng = string(n.clientacctng) ?? ""
+
+      # Database & Protocols
+      .db_name = string(n.dbname) ?? ""
+      .db_protocol = string(n.dbprotocol) ?? ""
+      .db_protocol_version = string(n.dbprotocolversion) ?? ""
+      .network_protocol = string(n.protocol) ?? string(n.netprotocol) ?? string(n.networkprotocol) ?? ""
+
+      # Session
+      .session_id = string(n.sessionid) ?? ""
+      .session_start = string(n.sessionstart) ?? ""
+      .session_start_mills = string(n.start) ?? string(n.sessionstartmills) ?? ""
+      # In JSON templates "session_start":"%%sessionStartMills" can be written: a long value made up only of digits is milliseconds, not a session start time text.
+      if .session_start_mills == "" && match(.session_start, r'^[0-9]{10,}$') {
+          .session_start_mills = .session_start
+          .session_start = ""
+      }
+      .request_type = string(n.type) ?? string(n.requesttype) ?? "DB_SQL"
+      # Guardium LEEF "type=SQL_LANG": execution of SQL language. The same events returned from the archive and the default reports keep it as DB_SQL.
+      if upcase(.request_type) == "SQL_LANG" {
+          .request_type = "DB_SQL"
+      }
+
+      # SQL & Violations
+      .sql_statement = string(n.sql) ?? string(n.sqlquery) ?? string(n.sqlstring) ?? ""
+      .sql_query = .sql_statement
+      .sql_no_value = string(n.sqlnovalue) ?? ""
+      .verb = string(n.verb) ?? ""
+      .construct_id = string(n.constructid) ?? ""
+      .objects = string(n.objects) ?? string(n.object) ?? ""
+      .object_type = string(n.objecttype) ?? ""
+      .rule_id = string(n.ruleid) ?? ""
+
+      # Correlation alert (an event without SQL, not tied to a connection): what DETERMINES the alert is not keys such as "alertName=", which can also be written in client text, but the
+      # qsEventKind marker written by the listener ("alert" when it converts the labelled correlation text to LEEF, "event" if absent on every event). If there is no marker (direct syslog/e-mail) the event is an alert only if these three hold together:
+      # SQL is empty, an alert key is present and there is NO connection/identity key (dbUser/src/dst); a fake "recommendation=..." embedded in a connection event cannot turn it into an alert.
+      event_kind = string(n.qseventkind) ?? ""
+      is_alert = .sql_statement == "" && (event_kind == "alert" || (event_kind == "" && (exists(n.alertname) || exists(n.alertqueryvalue) || exists(n.alertthreshold) || exists(n.recommendation)) && !exists(n.dbuser) && !exists(n.src) && !exists(n.clientip) && !exists(n.dst) && !exists(n.serverip)))
+      # Correlation alarms carry the alarm name/description: the alarm name is written to the rule description column, the remaining values fall into extra_fields.
+      .rule_description = string(n.ruledesc) ?? string(n.ruledescription) ?? ""
+      if .rule_description == "" && is_alert {
+          .rule_description = string(n.alertname) ?? string(n.description) ?? ""
+      }
+      if .rule_description == "" {
+          .rule_description = string(parsed.event_name) ?? ""
+      }
+      .severity = string(n.severity) ?? ""
+      .violation_id = string(n.violationid) ?? ""
+      .classification = string(n.classification) ?? string(n.alertclassification) ?? ""
+      .category = string(n.category) ?? ""
+      .error = string(n.error) ?? string(n.lasterror) ?? ""
+      notes = []
+      if length(dup_keys) > 0 {
+          shown = join!(slice!(dup_keys, 0, 10), ", ")
+          more = if length(dup_keys) > 10 { " (+" + to_string(length(dup_keys) - 10) + " more)" } else { "" }
+          notes = push(notes, "[QS DUPLICATE FIELD] " + shown + more + " (possible log injection; first value used)")
+      }
+      if length(embedded) > 0 {
+          notes = push(notes, "[QS EMBEDDED FIELD] " + join!(embedded, ", ") + " inside the SQL text (everything after sql= is SQL: put sql last in the Guardium template; possible log injection)")
+      }
+      if length(notes) > 0 {
+          .error = if .error == "" { join!(notes, " | ") } else { join!(notes, " | ") + " | " + .error }
+      }
+      if is_alert {
+          .request_type = "GUARDIUM_ALERT"
+          # If there is no client information a made-up "127.0.0.1" is not written (a correlation alert does not come from a connection).
+          if !exists(n.src) && !exists(n.clientip) {
+              .client_ip = ""
+          }
+      }
+
+      # Extended Metrics & Execution Attributes
+      .records_affected = string(n.recordsaffected) ?? ""
+      .response_length = string(n.responselength) ?? ""
+      # Duration of the statement (ms). It is not a Guardium template variable; it is read for other JSON sources that carry a duration (response_time/responseTime), the worker writes it to the response_time column.
+      .response_time = string(n.responsetime) ?? ""
+      .returned_data_count = string(n.returneddatacount) ?? ""
+      .succeeded = string(n.succeeded) ?? ""
+      .compressed_uid_chain = string(n.compresseduidchain) ?? ""
+      .uid_chain = string(n.uidchain) ?? ""
+      .app_event_type = string(n.appeventtype) ?? ""
+      .event_date = string(n.eventdate) ?? ""
+      .event_value_num = string(n.eventvaluenum) ?? ""
+      .event_value_str = string(n.eventvaluestr) ?? ""
+      .authorization_code = string(n.authorizationcode) ?? ""
+      .bind_var_val = string(n.bindvarval) ?? ""
+      .ims_part_area = string(n.imspartarea) ?? ""
+      .unit_of_work = string(n.unitofwork) ?? ""
+      .subject_tag = string(n.subjecttag) ?? string(n.subject) ?? ""
+
+      # Header metadata
+      # The marker that distinguishes Guardium is product='Guardium' (live rows are matched with the archive by this marker); names such as "Guardium Data Protection" in the JSON template are reduced to it.
+      prod = string(parsed.product) ?? string(n.product) ?? "Guardium"
+      if !exists(parsed.matched_rule) && contains(downcase(prod), "guardium") {
+          prod = "Guardium"
+      }
+      .vendor = string(parsed.vendor) ?? string(n.vendor) ?? "IBM"
+      .product = prod
+      .version = string(parsed.leef_version) ?? string(n.version) ?? "1.0"
+      .received_at = format_timestamp!(now(), format: "%Y-%m-%dT%H:%M:%S.000Z")
+
+      # Query Type Inference (Edge-side Logic)
+      # %%Verb can carry several verbs ("SELECT,INSERT"): the first verb is used as the classification hint; the verb column keeps the list as it is.
+      verb_hint = upcase(string(split(strip_whitespace(.verb), r'[\s,;]+')[0]) ?? "")
+      if verb_hint != "" {
+          v_upper = verb_hint
+          if v_upper == "SELECT" {
+              .query_type = "DQL_SELECT"
+          } else if v_upper == "INSERT" || v_upper == "UPDATE" || v_upper == "DELETE" {
+              .query_type = "DML_MODIFY"
+          } else if v_upper == "CREATE" || v_upper == "DROP" || v_upper == "ALTER" {
+              .query_type = "DDL"
+          } else if v_upper == "GRANT" || v_upper == "REVOKE" {
+              .query_type = "DCL"
+          } else {
+              .query_type = v_upper
+          }
+      } else {
+          sql_upper = upcase(.sql_statement)
+          .query_type = "UNKNOWN"
+          if starts_with(sql_upper, "SELECT") {
+              .query_type = "DQL_SELECT"
+          } else if starts_with(sql_upper, "INSERT") || starts_with(sql_upper, "UPDATE") || starts_with(sql_upper, "DELETE") {
+              .query_type = "DML_MODIFY"
+          } else if starts_with(sql_upper, "CREATE") || starts_with(sql_upper, "DROP") || starts_with(sql_upper, "ALTER") {
+              .query_type = "DDL"
+          } else if starts_with(sql_upper, "GRANT") || starts_with(sql_upper, "REVOKE") {
+              .query_type = "DCL"
+          } else if starts_with(sql_upper, "BEGIN") || starts_with(sql_upper, "COMMIT") || starts_with(sql_upper, "ROLLBACK") {
+              .query_type = "TCL"
+          }
+      }
+
+      # Keys that map to no column (the values of a correlation alert, custom keys the customer added to the template) are written to extra_fields as a JSON object and the worker
+      # saves it into the global_db_activity_logs.additional_info column: nothing is dropped. The key names are in the same reduced form (lower case, no underscores: alertQueryValue -> alertqueryvalue);
+      # if there are none the field is not added at all. The list below is the keys read in the assignments above; the unit tests verify that no documented Guardium variable FALLS into extra_fields.
+      extra = filter(n) -> |k, _v| { !match(k, r'^(?:alertclassification|analyzedclientip|appeventtype|appusername|authorizationcode|bindvarval|category|cicsuser|classification|clientacctng|clientapplname|clienthostname|clientip|clientport|clientwrkstn|compresseduidchain|constructid|currentdbuser|dbname|dbprotocol|dbprotocolversion|dbuser|destinationip|destinationport|destip|destport|devtime|devtimeoffsetmin|devtimesource|devtimeutc|dst|dstport|enduser|error|eventdate|eventname|eventvaluenum|eventvaluestr|extension|imspartarea|jsonpayload|lasterror|leefseverity|leefversion|matchedrule|netprotocol|networkprotocol|object|objects|objecttype|osuser|processid|product|program|protocol|qseventkind|qssenderip|qstimeoffsetmin|qstimesource|qstimeutc|receipttime|receipttimemills|recordsaffected|requesttype|responselength|responsetime|returneddatacount|ruledesc|ruledescription|ruleid|senderip|serverhostname|serverip|serverport|servertype|servicename|sessionid|sessionstart|sessionstartmills|severity|sourceprogram|sql|sqlnovalue|sqlquery|sqlstring|sqltimestamp|src|srcport|start|subject|subjecttag|succeeded|time|timemills|type|uidchain|unitofwork|usrname|vendor|verb|version|violationid)$') && !(is_alert && k == "alertname") && !includes(mapped_src, k) }
+      # %%SenderIP (the host where S-TAP is installed) and the qsSenderIP written by the listener (the Guardium unit that sent the trap) are different things: the sender_ip column is the unit's address
+      # (if qsSenderIP is present it wins). If the template has %%SenderIP, its value is written to extra_fields (senderip) so that it is not silently dropped; if there is no qsSenderIP it is already in the sender_ip column.
+      stap_host = string(n.senderip) ?? ""
+      if (string(n.qssenderip) ?? "") != "" && stap_host != "" {
+          extra = merge(extra, { "senderip": stap_host })
+      }
+      # There is no column in the event table for %%receiptTimeMills (the UTC epoch milliseconds of the event time) (the event time stands in sql_timestamp as UTC); so that the raw value is not dropped
+      # it is written to extra_fields (receipttimemills).
+      receipt_ms = string(n.receipttimemills) ?? ""
+      if receipt_ms != "" {
+          extra = merge(extra, { "receipttimemills": receipt_ms })
+      }
+      if length(extra) > 0 {
+          .extra_fields = encode_json(extra)
+      }
+      .raw_payload = msg
+
+      del(.message)
+
+  apply_policies:
+    type: "remap"
+    inputs: ["parse_raw"]
+    source: |
+      # Kafka partitioning key = server IP | session id: the events of a session go in order to the same partition (the same worker). The in-session identity
+      # change (effective user) and session-conditional recording rely on this (worker/sessionswitch.go). If there is no session id there is no key (it is distributed).
+      qs_sid = string(.session_id) ?? ""
+      if qs_sid != "" && qs_sid != "0" {
+          .qs_pkey = (string(.server_ip) ?? "") + "|" + qs_sid
+      }
+      {{range .RoutingRules}}
+      {{.Condition}}
+      {{end}}
+
+sinks:
+  redpanda_out:
+    type: "kafka"
+    inputs: ["apply_policies"]
+    # In a cluster (Enterprise: ha_cluster) QS_KAFKA_BOOTSTRAP lists all brokers with commas: even if Vector restarts while the local broker is down it starts (docs/CLUSTER.md).
+    bootstrap_servers: "${QS_KAFKA_BOOTSTRAP:-redpanda:29092}"
+    topic: "raw-db-logs"
+    # Partitioning key (.qs_pkey in apply_policies): events of the same session fall into the same partition.
+    key_field: "qs_pkey"
+    # Kafka authentication (SASL/SCRAM): the installation supplies the QS_KAFKA_SASL_* variables (Vector's user can write only to raw-db-logs);
+    # if the variables are absent it connects without credentials (an old installation where SASL was not enabled).
+    sasl:
+      enabled: ${QS_KAFKA_SASL_ENABLED:-false}
+      mechanism: "${QS_KAFKA_SASL_MECHANISM:-SCRAM-SHA-256}"
+      username: "${QS_KAFKA_SASL_USERNAME:-}"
+      password: "${QS_KAFKA_SASL_PASSWORD:-}"
+    # The cluster's internal Kafka listener may be TLS (Enterprise: ha_cluster; docs/CLUSTER.md): QS_KAFKA_TLS_ENABLED=true and the cluster CA
+    # (QS_KAFKA_TLS_CA_FILE) are supplied, and the broker's certificate is verified together with its address. When off, ca_file is not read.
+    tls:
+      enabled: ${QS_KAFKA_TLS_ENABLED:-false}
+      ca_file: "${QS_KAFKA_TLS_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}"
+    # lz4: on the topic disk per message ~2.6 KB -> ~0.3 KB (8.3 times on synthetic data; 4-8 times is expected on real audit data), Vector and worker CPU do not change (docs/PERFORMANCE.md).
+    compression: "lz4"
+    encoding:
+      codec: "json"
+    # Lossless delivery (2.0.102; in the AWS cluster test, logs going to a partition that had lost its leader were dropped after 5 min with MessageTimedOut):
+    #   - message_timeout_ms 0 = librdkafka retries the message indefinitely; it is written once the broker/partition leader returns, not dropped by timeout.
+    #   - the librdkafka queue is limited to 20,000 messages / 64 MB (within Vector's memory limit); when full Vector waits, events stay in the disk buffer.
+    #   - Disk buffer: an event is deleted only after the Kafka write is acknowledged; it is not lost even if Vector restarts (a resent event may be written twice,
+    #     no loss). The buffer fills only while Kafka cannot be written to; when full (when_full: block) Vector holds the source: TCP senders
+    #     slow down, no event is dropped. Upper limit QS_VECTOR_BUFFER_BYTES (default 2 GiB; minimum 256 MiB).
+    message_timeout_ms: 0
+    librdkafka_options:
+      "queue.buffering.max.messages": "20000"
+      "queue.buffering.max.kbytes": "65536"
+    buffer:
+      type: "disk"
+      max_size: ${QS_VECTOR_BUFFER_BYTES:-2147483648}
+      when_full: "block"
+
+{{- if .Route}}
+
+  # Rejected source summaries are written from a separate Kafka output, with a MEMORY buffer (2.0.108). In Vector 0.38 the record that reduce flushes with its timer
+  # waited unread in redpanda_out's disk buffer (2.0.107 cloud test and local trial: buffer_events=1,
+  # sink received=0); it only went to Kafka when the next allowed line arrived -> the "Rejected sources" card stayed empty for minutes.
+  # The summary is only statistics (not an event): if Kafka is absent for a long time, when the buffer is full the newest is dropped (drop_newest); the path of allowed logs
+  # is never held up.
+  rejected_out:
+    type: "kafka"
+    inputs: ["rejected_summary"]
+    bootstrap_servers: "${QS_KAFKA_BOOTSTRAP:-redpanda:29092}"
+    topic: "raw-db-logs"
+    sasl:
+      enabled: ${QS_KAFKA_SASL_ENABLED:-false}
+      mechanism: "${QS_KAFKA_SASL_MECHANISM:-SCRAM-SHA-256}"
+      username: "${QS_KAFKA_SASL_USERNAME:-}"
+      password: "${QS_KAFKA_SASL_PASSWORD:-}"
+    tls:
+      enabled: ${QS_KAFKA_TLS_ENABLED:-false}
+      ca_file: "${QS_KAFKA_TLS_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}"
+    compression: "lz4"
+    encoding:
+      codec: "json"
+    message_timeout_ms: 0
+    buffer:
+      type: "memory"
+      max_events: 1000
+      when_full: "drop_newest"
+{{- end}}
+
+  # Vector metrics (qs_internal_metrics) in Prometheus format; read only from the container network (no published port).
+  qs_metrics_out:
+    type: "prometheus_exporter"
+    inputs: ["qs_metrics_tag"]
+    address: "0.0.0.0:9598"

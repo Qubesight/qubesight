@@ -1,0 +1,18 @@
+<clickhouse>
+    <!-- Server memory ceiling, proportioned to the memory ClickHouse sees (the container memory limit CLICKHOUSE_MEMORY; the installation writes it according to the machine's
+         memory). The operating system and other services are OUTSIDE this limit; the remaining share is for the page cache and
+         the allocator share (0.60 left 40% of the container memory unused). If exceeded, the QUERY fails, the server does not crash;
+         the application sets the query settings according to this ceiling and retries with less memory on a memory error (chmem). -->
+    <max_server_memory_usage_to_ram_ratio>0.80</max_server_memory_usage_to_ram_ratio>
+    <max_concurrent_queries>100</max_concurrent_queries>
+    <!-- 26.x opens the client port while tables are still loading (async load of databases), so "the server answers SELECT 1" no longer means "tables are
+         there" and the start gate / health check would pass too early. Load synchronously, as 24.3 always did. A key unknown to 24.3 is ignored. -->
+    <async_load_databases>false</async_load_databases>
+    <!-- The 26.x server ships with crash reports to the vendor turned on (24.3 shipped them off). This product never sends anything to a vendor. -->
+    <send_crash_reports>
+        <enabled>false</enabled>
+    </send_crash_reports>
+    <!-- Keep the caches small: under memory pressure these are emptied first. -->
+    <mark_cache_size>1073741824</mark_cache_size>
+    <uncompressed_cache_size>0</uncompressed_cache_size>
+</clickhouse>

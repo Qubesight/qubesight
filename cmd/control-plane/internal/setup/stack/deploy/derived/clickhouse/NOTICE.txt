@@ -1,0 +1,12 @@
+QubeSight ClickHouse image - third-party notices
+
+This image is the ClickHouse server image (Ubuntu 22.04 base) with the Ubuntu packages libc6 and libc-bin (GNU C Library) updated to the security release named in the
+Containerfile. ClickHouse itself is unmodified and is licensed under the Apache License 2.0 (the licence texts shipped by the vendor are in /usr/share/doc and
+/licenses of the base image). The Ubuntu packages keep their copyright files in /usr/share/doc/<package>/copyright; the exact package set is in
+/usr/share/doc/qubesight-image/os-packages.txt.
+
+Written offer for GPL/LGPL components (the GNU C Library is licensed under the LGPL 2.1 or later; GNU Bash, coreutils and any other GPL or LGPL package in this image;
+all unmodified): for at least three years after we last distribute this image, FK Labs LLC will give any third party, for a charge no more than the cost of physically
+performing source distribution, a complete machine-readable copy of the corresponding source code of those components, on request to support@fklabs.co (subject
+"Source code request", stating the image name and version). FK Labs fulfils a request by obtaining the source at exactly the versions in os-packages.txt from the Ubuntu
+source package archive and sending it.

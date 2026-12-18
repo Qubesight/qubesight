@@ -1,0 +1,61 @@
+MinIO server and MinIO client (mc) in the QubeSight MinIO image - licence and written source offer
+====================================================================================================
+
+What this image contains
+  /usr/bin/minio   MinIO server, built from https://github.com/minio/minio tag RELEASE.2025-10-15T17-29-55Z, MODIFIED by FK Labs LLC
+  /usr/bin/mc      MinIO client, built from https://github.com/minio/mc tag RELEASE.2025-08-13T08-35-41Z, MODIFIED by FK Labs LLC
+                   (dependency upgrades only)
+  Both programs are licensed under the GNU Affero General Public License, version 3 (AGPL-3.0-only); copyright MinIO, Inc. and
+  contributors. Licence and notice files: /usr/share/licenses/minio/ and /usr/share/licenses/mc/. They run as a separate program in
+  their own container; QubeSight talks to them only over the S3 network protocol.
+
+Modifications (AGPL-3.0 section 5(a)), made by FK Labs LLC on 2026-11-13 (first shipped with QubeSight 2.0.96, image tag
+RELEASE.2025-10-15T17-29-55Z-qs1) and extended on 2026-12-15 (QubeSight 2.0.141, image tags RELEASE.2025-10-15T17-29-55Z-qs2, -qs3 and -qs4):
+  1. Security fixes for vulnerabilities that the unmaintained community edition does not fix:
+     a) CVE-2026-41145, CVE-2026-40344 (unauthenticated write with an unsigned streaming body) and CVE-2026-39414 (unbounded line memory
+        in S3 Select). Files: cmd/auth-handler.go, cmd/object-handlers.go, internal/s3select/csv/reader.go, internal/s3select/json/preader.go.
+        Patch: /usr/share/doc/qubesight-minio/patches/minio-RELEASE.2025-10-15T17-29-55Z-security.patch
+     b) CVE-2026-34204 (injection of server-side-encryption metadata through X-Minio-Replication-* request headers; since -qs2). A backport of
+        commit 56fa63bfd155154157cd7e1fb6dc295a3b3104ed of the community fork github.com/pgsty/silo (AGPL-3.0, author Feng Ruohang), source files
+        only. Files: cmd/handler-utils.go, cmd/object-handlers.go, cmd/object-multipart-handlers.go.
+        Patch: /usr/share/doc/qubesight-minio/patches/minio-RELEASE.2025-10-15T17-29-55Z-security2-CVE-2026-34204.patch
+     c) CVE-2026-39414, second part (since -qs2): S3 Select JSON Lines always read through the bounded reader (an own change; file
+        internal/s3select/select.go). Patch: /usr/share/doc/qubesight-minio/patches/minio-RELEASE.2025-10-15T17-29-55Z-security3-CVE-2026-39414-jsonlines.patch
+     d) SN-2026-020 (since -qs3): a bulk delete (DeleteObjects) entry whose key leaves the bucket ("../other-bucket/key", "../.minio.sys/...") is refused
+        per key with XMinioInvalidObjectName instead of being dispatched to the drives (own change; the fork github.com/pgsty/silo describes the same fix in its
+        commit a18293d0c and its security advisory ledger, no code of the fork was copied). Files: cmd/bucket-handlers.go, cmd/erasure-server-pool.go.
+        Patch: /usr/share/doc/qubesight-minio/patches/minio-RELEASE.2025-10-15T17-29-55Z-security4-SN-2026-020-deleteobjects-names.patch
+     e) SN-2026-016 (since -qs3): Object Lock is enforced on in-place overwrites, i.e. PutObject, CopyObject and CompleteMultipartUpload with a caller supplied
+        ?versionId=, and on directory objects (keys ending in "/") for PutObject and DeleteObjects (own change, behaviour described by the fork's advisory ledger).
+        Files: cmd/bucket-handlers.go, cmd/bucket-object-lock.go.
+        Patch: /usr/share/doc/qubesight-minio/patches/minio-RELEASE.2025-10-15T17-29-55Z-security5-objectlock-inplace-and-directory-objects.patch
+     f) SN-2026-015 (since -qs3): PutObjectRetention always needs s3:PutObjectRetention, and weakening a GOVERNANCE retention needs the bypass header AND
+        s3:BypassGovernanceRetention (own change, behaviour described by the fork's advisory ledger). Files: cmd/auth-handler.go, cmd/bucket-object-lock.go.
+        Patch: /usr/share/doc/qubesight-minio/patches/minio-RELEASE.2025-10-15T17-29-55Z-security6-SN-2026-015-retention-authorization.patch
+     g) Internal buckets (.minio.sys, minio) are refused as the source of CopyObject and UploadPartCopy (since -qs3; own change found during the audit of names
+        taken from headers and bodies). Files: cmd/object-handlers.go, cmd/object-multipart-handlers.go.
+        Patch: /usr/share/doc/qubesight-minio/patches/minio-RELEASE.2025-10-15T17-29-55Z-security7-copy-source-internal-bucket.patch
+     h) SN-2026-023 (since -qs4): an upload with x-amz-content-sha256 STREAMING-UNSIGNED-PAYLOAD-TRAILER needs a request date within 15 minutes like every other
+        signed request (own change; the fork github.com/pgsty/silo describes the same fix in its commit 14ecb222e and its advisory ledger, no code of the fork was
+        copied). File: cmd/auth-handler.go.
+        Patch: /usr/share/doc/qubesight-minio/patches/minio-RELEASE.2025-10-15T17-29-55Z-security8-SN-2026-023-unsigned-trailer-date.patch
+  2. Upgraded Go dependencies (go.mod/go.sum) to versions without known vulnerabilities; the MinIO code itself is unchanged by this.
+  The complete difference to the upstream commit, exactly as built, is in /usr/share/doc/qubesight-minio/source/<program>/
+  (UPSTREAM_COMMIT, qubesight-changes.diff, go.mod, go.sum). The build recipe (the scripts used to control compilation) is
+  /usr/share/doc/qubesight-minio/Containerfile.
+
+How to obtain the Corresponding Source
+  a) Yourself: clone the upstream repository at UPSTREAM_COMMIT, apply qubesight-changes.diff, and build with the Containerfile;
+     every Go module listed in go.sum is available from the public Go module proxy (https://proxy.golang.org).
+  b) Written offer: for at least three years after FK Labs LLC last distributes this image, and for as long as it offers spare parts
+     or support for it, FK Labs LLC will give anyone who possesses the object code, on request and for a charge no more than the
+     cost of physically performing the distribution, a complete machine-readable copy of the Corresponding Source of both programs
+     (including the source of every Go module they are built from) on a durable physical medium or by download. Send the request to
+     support@fklabs.co with the subject "Source code request" and the image version (the label org.opencontainers.image.version).
+     What you receive is the copy FK Labs keeps itself (it does not point you elsewhere): for minio and mc the upstream source at
+     UPSTREAM_COMMIT, qubesight-changes.diff, the as-built go.mod and go.sum, the source of every Go module needed to rebuild
+     (vendored), the patches and this Containerfile. The Alpine packages in this image are unmodified; their exact versions are in
+     /usr/share/doc/qubesight-image/os-packages.txt and their source is covered by the offer in THIRD_PARTY_NOTICES.md (section 1.5).
+
+Users who interact with this MinIO server over a network can obtain the Corresponding Source in the same ways (AGPL-3.0 section 13).
+The QubeSight product itself is not a work based on MinIO and is licensed separately (Business Source License 1.1).

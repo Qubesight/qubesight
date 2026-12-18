@@ -1,0 +1,193 @@
+tags:
+  - name: Morning briefing
+    description: |
+      "Good morning" briefing. Every day at the configured time (default 06:00 in the display time zone) QubeSight looks at the last
+      24 hours and writes a short summary for the people who open the console in the morning: the overall state in 3–6 sentences and
+      "Today's checklist" (at most 7 items, each with a link to the screen). Facts are collected by code from the documented read
+      endpoints (log intake vs the median of the previous 7 days, regular sources that stopped, Security dashboard detections, threat
+      signals, open alarms, Guardium / S-TAP health, cluster, disk, locked archive, backups, licence, updates, sensitive data). Quiet
+      intermittent sources (test or rarely used sources) are grouped into one line; only sources that were active on at least 5 of the
+      previous 7 days and stopped are called out one by one.
+
+      The text is written by the active large-model provider (Enterprise), otherwise the local model, otherwise a rule-based template, so
+      the briefing also works in Community (Enterprise-only sections are left out). The model only writes the summary paragraph and
+      chooses the order of the items; the item texts and links come from code. No SQL text is sent to the model; facts are passed as
+      untrusted data. Each role sees only the sections it can open on its own screens (cluster, backup and locked archive: admin and
+      auditor; disk and updates: admin only). Briefings are kept for 14 days. One node in a cluster generates it (PostgreSQL advisory
+      lock); a missed run (node down at the scheduled time) is produced on start-up or on the first visit.
+paths:
+  /api/v1/analysis/briefing:
+    get:
+      tags: [Morning briefing]
+      operationId: getBriefing
+      summary: The briefing for the caller's role
+      description: |
+        Returns today's briefing (or the latest one before it; `date` picks a day). If today's briefing is due but missing (the node was
+        down at the scheduled time), generation starts in the background and `generating` is true. Roles: admin, analyst, dba, auditor.
+        Capability: `analytics`. Side effects: may start a background generation as described.
+      parameters:
+        - name: date
+          in: query
+          required: false
+          schema: {type: string, pattern: '^\d{4}-\d{2}-\d{2}$'}
+          description: Day in the display time zone (YYYY-MM-DD). Default the latest.
+      responses:
+        '200':
+          description: The briefing filtered for the caller's role.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string, enum: [ready, generating, none]}
+                  date: {type: string}
+                  today: {type: string}
+                  is_today: {type: boolean}
+                  generated_at: {type: string, format: date-time}
+                  zone: {type: string}
+                  from: {type: string, format: date-time}
+                  to: {type: string, format: date-time}
+                  summary: {type: object, description: tr / en summary paragraph.}
+                  items:
+                    type: array
+                    maxItems: 7
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string}
+                        section: {type: string}
+                        severity: {type: string, enum: [critical, high, medium, info]}
+                        text: {type: object, description: tr / en.}
+                        link: {type: string, description: Console path of the screen to open.}
+                        note: {type: object, description: Optional tr / en note written by the model.}
+                  more: {type: integer, description: Items not shown.}
+                  source: {type: string, enum: [external, local, template]}
+                  llm: {type: object, description: Provider, kind and model that wrote the text.}
+                  fallback: {type: string, description: Admin only; why a model was not used, when the template wrote the text.}
+                  usage:
+                    type: object
+                    description: Token use and duration of the model call that wrote this role view's text.
+                    properties:
+                      input_tokens: {type: integer}
+                      output_tokens: {type: integer}
+                      ms: {type: integer}
+                  facts: {type: object, description: Collected facts, only the sections the role can see.}
+                  history: {type: array, items: {type: string}, description: Available days, newest first (at most 14 kept).}
+                  generating: {type: boolean}
+                  last_error: {type: string, description: Admin only; the last generation error.}
+                  settings: {$ref: '#/components/schemas/BriefingSettings'}
+                  next_at: {type: string, format: date-time}
+                  can_generate: {type: boolean}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/analysis/briefing/live:
+    get:
+      tags: [Morning briefing]
+      operationId: getBriefingLive
+      summary: Today's checklist, computed now
+      description: |
+        The same checklist items as the stored briefing, but from facts collected now, so an item disappears once its cause is fixed. It runs
+        the briefing's own fact collection and item rules over the last 24 hours, with no language-model call and nothing written to the
+        store. Each role sees only the sections it can open (same rule as the stored briefing). The result is kept in memory for 60 seconds per
+        section set and parallel callers share one computation. Roles: admin, analyst, dba, auditor. Capability: `analytics`. It is a read and is
+        not audited.
+      responses:
+        '200':
+          description: The live checklist for the caller's role, most urgent first.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  generated_at: {type: string, format: date-time, description: When the facts were collected.}
+                  items:
+                    type: array
+                    maxItems: 7
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string}
+                        section: {type: string}
+                        severity: {type: string, enum: [critical, high, medium, info]}
+                        text: {type: object, description: tr / en.}
+                        link: {type: string, description: Console path of the screen to open.}
+                  more: {type: integer, description: Items not shown.}
+        '403': {description: Role not allowed.}
+        '503': {description: The facts could not be collected in time.}
+  /api/v1/analysis/briefing/generate:
+    post:
+      tags: [Morning briefing]
+      operationId: generateBriefing
+      summary: Generate today's briefing now
+      description: |
+        Regenerates today's briefing in the background (replaces it if it exists) and returns 202; poll GET /api/v1/analysis/briefing.
+        Side effects: one model call per distinct role view (at most three), a `briefing_generate` self-audit record and a
+        `briefing_generated` system record. Role: admin. Capability: `analytics`.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '202':
+          description: Generation started.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: A generation is already running.
+  /api/v1/analysis/briefing/settings:
+    get:
+      tags: [Morning briefing]
+      operationId: getBriefingSettings
+      summary: Briefing schedule
+      description: Whether the daily briefing is on and its time. Roles admin, analyst, dba, auditor. No side effects.
+      responses:
+        '200':
+          description: Settings.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BriefingSettings'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags: [Morning briefing]
+      operationId: updateBriefingSettings
+      summary: Change the briefing schedule
+      description: Turns the daily briefing on or off and sets its time (HH:MM, display time zone). Writes a self-audit record. Role admin.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled: {type: boolean}
+                time: {type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$'}
+      responses:
+        '200':
+          description: Saved settings.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BriefingSettings'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+components:
+  schemas:
+    BriefingSettings:
+      type: object
+      properties:
+        enabled: {type: boolean}
+        time: {type: string, description: HH:MM in the display time zone (default 06:00).}
+        updated_at: {type: string, format: date-time}
+        updated_by: {type: string}

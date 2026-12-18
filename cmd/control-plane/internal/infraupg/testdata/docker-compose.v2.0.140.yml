@@ -1,0 +1,836 @@
+# QubeSight tek host (standalone) yığını.
+#
+# Temiz kurulum tek komuttur:        ./install.sh
+# (gizli değerleri üretir → .env + secrets/, imajları derler, tüm servisleri başlatır ve sağlığı doğrular)
+#
+# Elle çalıştırmak isterseniz önce `./install.sh --no-start` ile .env/secrets üretin, sonra:
+#   docker compose up -d --build
+# Tüm ayarlar .env içindedir (şablon: .env.example). Gizli değerler bu dosyada tutulmaz.
+#
+# İsteğe bağlı servisler profillerle açılır (COMPOSE_PROFILES, .env içinde):
+#   restore   → Guardium arşiv geri yükleme için MySQL (varsayılan açık)
+#   assistant → soru-cevap asistanı (yerel dil modeli, ~3 GB bellek; varsayılan kapalı)
+#   minio   → MinIO S3. (1) Soğuk depo yerel MinIO'daysa (QUBESIGHT_COLD_MODE=local, install.sh'ın varsayılanı) control-plane
+#             aktivite loglarının 10 dakikalık bloklarını buraya Object Lock'lu (COMPLIANCE) Parquet dosyaları olarak yazar; bucket'ı
+#             (qubesight-worm) control-plane oluşturur. (2) İsteğe bağlı: ClickHouse'un S3 soğuk katmanı
+#             (CLICKHOUSE_STORAGE_CONFIG=./pipeline/clickhouse/storage.xml; varsayılan yerel disk). MinIO'nun resmi imajları
+#             Docker Hub/Quay'den kaldırıldığı için kaynaktan derlenir (deploy/minio); kendi imajınızı MINIO_IMAGE/MINIO_MC_IMAGE ile verebilirsiniz.
+
+name: qubesight
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "5"
+
+services:
+  # Redpanda (uid 101) ve ClickHouse soğuk katman dizini bind mount'tur (mevcut kurulumlarda yol değişmedi); uid 101'in
+  # yazabilmesi için ilk açılışta sahiplik düzeltilir. Docker Desktop'ta chown etkisiz olabilir; zararsızdır.
+  data-init:
+    image: alpine:3.20
+    container_name: ${COMPOSE_PROJECT_NAME:-qubesight}_data_init
+    command: ["sh", "-c", "mkdir -p /redpanda /clickhouse_cold && chown -R 101:101 /redpanda /clickhouse_cold || true"]
+    volumes:
+      - ${QUBESIGHT_DATA_DIR:-.}/redpanda_data:/redpanda
+      - ${CLICKHOUSE_COLD_DIR:-./clickhouse_cold}:/clickhouse_cold
+    restart: "no"
+
+  redpanda:
+    restart: unless-stopped
+    image: docker.redpanda.com/redpandadata/redpanda:v23.2.28
+    container_name: ${COMPOSE_PROJECT_NAME:-qubesight}_redpanda
+    logging: *default-logging
+    command:
+      - redpanda
+      - start
+      - --smp
+      - "${REDPANDA_SMP:-1}"
+      - --memory
+      - ${REDPANDA_MEMORY:-1G}
+      - --reserve-memory
+      - 0M
+      - --overprovisioned
+      - --node-id
+      - "0"
+      - --kafka-addr
+      - PLAINTEXT://0.0.0.0:29092,OUTSIDE://0.0.0.0:9092
+      # OUTSIDE: ana makine dışındaki üreticiler (Filebeat vb.) için duyurulan adres. QUBESIGHT_PUBLIC_HOST,
+      # bu sunucuya uzaktan erişilen ad/IP olmalıdır (install.sh bunu sorar/algılar).
+      - --advertise-kafka-addr
+      - PLAINTEXT://redpanda:29092,OUTSIDE://${QUBESIGHT_PUBLIC_HOST:-localhost}:${KAFKA_PORT:-9092}
+      - --pandaproxy-addr
+      - PLAINTEXT://0.0.0.0:28082,OUTSIDE://0.0.0.0:8082
+      - --advertise-pandaproxy-addr
+      - PLAINTEXT://redpanda:28082,OUTSIDE://${QUBESIGHT_PUBLIC_HOST:-localhost}:${PANDAPROXY_PORT:-8082}
+      - --default-log-level=info
+    # REST vekili (8082) ve şema kaydı (8081) ürün tarafından kullanılmaz ve kimlik sormaz: ana makineye açılmaz. Yönetim API'si (9644)
+    # yalnız bu makineden ve kimlikle (admin_api_require_auth; kafka-auth.sh açar) kullanılır.
+    # Açık dosya sınırı: Docker 29 / containerd 2 konteynerlere varsayılan olarak yumuşak 1024 verir. Redpanda (seastar) 1024'e dayanınca
+    # accept4 EMFILE alır ve o dinleyici bir daha bağlantı kabul etmez (lab tanığı .128, 15 Kasım). Redpanda yüksek sınır ister.
+    ulimits:
+      nofile: {soft: 1048576, hard: 1048576}
+    ports:
+      # QS_KAFKA_PLAIN_BIND: küme "-cluster-ingest-tls --only" düz dış Kafka girişini kapatınca 127.0.0.1 yazar (yayın dışarıya kapanır; Compose liste
+      # ekleri birleştirdiğinden küme dosyası bu satırı kaldıramaz). Boşken BIND_PUBLIC geçerlidir.
+      - "${QS_KAFKA_PLAIN_BIND:-${BIND_PUBLIC:-0.0.0.0}}:${KAFKA_PORT:-9092}:9092"
+      - "127.0.0.1:${REDPANDA_ADMIN_PORT:-9644}:9644"
+    volumes:
+      - ${QUBESIGHT_DATA_DIR:-.}/redpanda_data:/var/lib/redpanda/data
+    # Kafka kimlik doğrulaması (SASL/SCRAM + ACL; docs/KAFKA_AUTH.md): konteyner içindeki rpk (sağlık denetimi, yönetim komutları, güncelleme
+    # servisinin tüketici grubu yoklaması) süper kullanıcı qs-admin ile bağlanır. Dosyayı (RPK_USER, RPK_PASS, RPK_SASL_MECHANISM; 0600)
+    # install.sh / kurulum sihirbazı broker'da SASL'ı açtıktan sonra yazar. SASL açılmamış kurulumda dosya yoktur: rpk'ya boş da olsa RPK_USER
+    # verilirse SASL dener ve SASL'sız broker reddeder, bu yüzden değişkenler compose'ta değil, ancak SASL açıkken var olan bu dosyadadır.
+    env_file:
+      - path: ${QUBESIGHT_SECRETS_DIR:-./secrets}/kafka_rpk.env
+        required: false
+    healthcheck:
+      # Önce kimlik bilgisiyle (SASL açık), olmazsa kimliksiz (SASL açılmadan önceki ilk açılış ya da geçiş anı) dener.
+      test: ["CMD-SHELL", "rpk cluster info --brokers localhost:9092 >/dev/null 2>&1 || env -u RPK_USER -u RPK_PASS -u RPK_SASL_MECHANISM rpk cluster info --brokers localhost:9092 >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    depends_on:
+      data-init:
+        condition: service_completed_successfully
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+
+  minio:
+    profiles: ["minio"]
+    restart: unless-stopped
+    # Resmi MinIO imajları Docker Hub/Quay'den kaldırıldı: sunucu ve mc etiketli kaynaktan derlenir (deploy/minio/Containerfile).
+    image: ${MINIO_IMAGE:-qubesight/minio:RELEASE.2025-10-15T17-29-55Z-qs1}
+    build:
+      context: ./deploy/minio
+      dockerfile: Containerfile
+    container_name: ${COMPOSE_PROJECT_NAME:-qubesight}_minio
+    logging: *default-logging
+    command: server /data --console-address ":9001"
+    environment:
+      # Kök kimlik bilgileri install.sh/kurulum sihirbazının .env'ye ürettiği rastgele değerlerdir (soğuk depo erişim anahtarı da bunlardır).
+      MINIO_ROOT_USER: "${MINIO_ROOT_USER:-qubesight}"
+      MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD:?run ./install.sh first, it creates .env and secrets/}"
+    ports:
+      - "${BIND_ADMIN:-127.0.0.1}:${MINIO_S3_PORT:-9000}:9000" # S3 API
+      - "${BIND_ADMIN:-127.0.0.1}:${MINIO_CONSOLE_PORT:-9001}:9001" # Web UI
+    volumes:
+      - ${QUBESIGHT_DATA_DIR:-.}/minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+
+  minio-init:
+    profiles: ["minio"]
+    image: ${MINIO_MC_IMAGE:-qubesight/minio:RELEASE.2025-10-15T17-29-55Z-qs1}
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: "${MINIO_ROOT_USER:-qubesight}"
+      MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD:?run ./install.sh first, it creates .env and secrets/}"
+    entrypoint: >
+      sh -c "
+      until mc alias set qube http://minio:9000 \"$$MINIO_ROOT_USER\" \"$$MINIO_ROOT_PASSWORD\"; do echo 'waiting for minio...'; sleep 2; done;
+      mc mb --ignore-existing qube/qubesight-logs;
+      echo 'MinIO bucket qubesight-logs ready';
+      "
+    restart: "no"
+
+  clickhouse:
+    restart: unless-stopped
+    image: clickhouse/clickhouse-server:24.3
+    container_name: ${COMPOSE_PROJECT_NAME:-qubesight}_clickhouse
+    logging: *default-logging
+    # Başlatma sarmalayıcısı (2.0.140): ClickHouse 24.3 Docker 29 / cgroup v2'de konteyner bellek sınırını göremez, 0.80 oranı sunucunun TÜM
+    # belleğine uygulanır ve ağır sorgu konteyneri çekirdeğe öldürtür. Sarmalayıcı sınırı kendisi bulur (aşağıdaki ortam değişkeni = bu servisin
+    # memory sınırı), açık bir max_server_memory_usage yazar ve imajın kendi giriş noktasını çalıştırır. Bkz. pipeline/clickhouse/qs-start.sh.
+    entrypoint: ["/bin/bash", "/usr/local/bin/qs-clickhouse-start.sh"]
+    ports:
+      - "${BIND_ADMIN:-127.0.0.1}:${CLICKHOUSE_HTTP_PORT:-8123}:8123"
+      - "${BIND_ADMIN:-127.0.0.1}:${CLICKHOUSE_NATIVE_PORT:-9002}:9000"
+    environment:
+      CLICKHOUSE_USER: "default"
+      CLICKHOUSE_PASSWORD: "${CLICKHOUSE_PASSWORD:?run ./install.sh first, it creates .env and secrets/}"
+      QS_CLICKHOUSE_MEMORY_LIMIT: "${CLICKHOUSE_MEMORY:-4G}"
+      # storage.xml (S3 soğuk katman) bu değişkenlerden okur (from_env); şifre yapılandırma dosyasına yazılmaz.
+      MINIO_ACCESS_KEY: "${MINIO_ROOT_USER:-qubesight}"
+      MINIO_SECRET_KEY: "${MINIO_ROOT_PASSWORD:?run ./install.sh first, it creates .env and secrets/}"
+    # Açık dosya sınırı: konteyner motorunun varsayılan yumuşak sınırı 1024 olabilir (Docker 29 / containerd 2); ClickHouse çok sayıda parça
+    # dosyası ve bağlantı açar (küme düğümü çiziminde de aynı değer: ee/clusternode/render.go).
+    ulimits:
+      nofile: {soft: 262144, hard: 262144}
+    volumes:
+      - ${QUBESIGHT_DATA_DIR:-.}/clickhouse_data:/var/lib/clickhouse
+      # Soğuk katman ilkesi (tiered_s3_storage): varsayılan yerel disk (storage.local.xml); MinIO/S3 için storage.xml.
+      - ${CLICKHOUSE_STORAGE_CONFIG:-./pipeline/clickhouse/storage.local.xml}:/etc/clickhouse-server/config.d/storage.xml:ro
+      - ${CLICKHOUSE_COLD_DIR:-./clickhouse_cold}:/var/lib/clickhouse_cold
+      - ./pipeline/clickhouse/memory.xml:/etc/clickhouse-server/config.d/memory.xml:ro
+      - ./pipeline/clickhouse/qs-start.sh:/usr/local/bin/qs-clickhouse-start.sh:ro
+      # S3 kimliği: varsayılan yalnız sorgudaki anahtarlar; bulutta (AWS Marketplace) sunucu rolü: s3-auth.instance-role.xml.
+      - ${CLICKHOUSE_S3_AUTH_CONFIG:-./pipeline/clickhouse/s3-auth.none.xml}:/etc/clickhouse-server/config.d/s3-auth.xml:ro
+      # ClickHouse'un kendi sistem günlüklerine TTL (aksi halde alım yükünde asıl veriden büyür; docs/PERFORMANCE.md).
+      - ./pipeline/clickhouse/system-logs.xml:/etc/clickhouse-server/config.d/system-logs.xml:ro
+      - ./pipeline/clickhouse/users.xml:/etc/clickhouse-server/users.d/tuning.xml:ro
+      - ./pipeline/clickhouse/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client --password \"$$CLICKHOUSE_PASSWORD\" --query \"SELECT 1\""]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "${CLICKHOUSE_CPUS:-2.0}"
+          memory: ${CLICKHOUSE_MEMORY:-4G}
+    depends_on:
+      data-init:
+        condition: service_completed_successfully
+      minio:
+        condition: service_healthy
+        required: false
+      minio-init:
+        condition: service_completed_successfully
+        required: false
+
+  metadata-db:
+    restart: unless-stopped
+    image: postgres:16-alpine
+    container_name: ${COMPOSE_PROJECT_NAME:-qubesight}_metadata_db
+    logging: *default-logging
+    environment:
+      POSTGRES_USER: qubesight_admin
+      POSTGRES_PASSWORD_FILE: /run/secrets/metadata_db_password
+      POSTGRES_DB: qubesight_metadata
+    volumes:
+      - ${QUBESIGHT_VOL_PGDATA:-metadata_pgdata}:/var/lib/postgresql/data
+      - ./pipeline/postgres/init-roles.sh:/docker-entrypoint-initdb.d/01-init-roles.sh:ro
+      - ${QUBESIGHT_SECRETS_DIR:-./secrets}/metadata_db_password:/run/secrets/metadata_db_password:ro
+      - ${QUBESIGHT_SECRETS_DIR:-./secrets}/metadata_db_app_password:/run/secrets/metadata_db_app_password:ro
+    secrets:
+      - metadata_db_password
+      - metadata_db_app_password
+    networks:
+      - metadata_private
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U qubesight_admin -d qubesight_metadata"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+
+  vector:
+    restart: unless-stopped
+    image: timberio/vector:0.38.0-alpine
+    container_name: ${COMPOSE_PROJECT_NAME:-qubesight}_vector
+    logging: *default-logging
+    command: ["--config", "/etc/vector/vector.yaml", "--watch-config"]
+    stop_grace_period: 30s
+    environment:
+      # Kafka kimlik doğrulaması: Vector'ün kullanıcısı (qs-ingest) yalnız raw-db-logs'a yazabilir. KAFKA_SASL_ENABLED=true'yu install.sh /
+      # kurulum sihirbazı broker'da SASL açıldıktan sonra yazar; boşken Vector kimliksiz bağlanır (eski kurulum).
+      - QS_KAFKA_SASL_ENABLED=${KAFKA_SASL_ENABLED:-false}
+      - QS_KAFKA_SASL_USERNAME=${KAFKA_SASL_ENABLED:+qs-ingest}
+      - QS_KAFKA_SASL_PASSWORD=${KAFKA_INGEST_PASSWORD:-}
+      - QS_KAFKA_SASL_MECHANISM=SCRAM-SHA-256
+      # Kafka çıkışının disk tamponu üst sınırı (bayt; yalnız Kafka'ya yazılamadığı sürece dolar, en az 256 MiB; vector.yaml redpanda_out.buffer).
+      - QS_VECTOR_BUFFER_BYTES=${VECTOR_BUFFER_BYTES:-2147483648}
+    volumes:
+      - ./pipeline/vector:/etc/vector:ro
+      # Disk tamponu (Kafka'ya henüz yazılmamış olaylar): konteyner yeniden oluşturulsa da korunur.
+      - ${QUBESIGHT_VOL_VECTOR:-vector_data}:/var/lib/vector
+    ports:
+      - "${BIND_PUBLIC:-0.0.0.0}:${SYSLOG_PORT:-5140}:5140"
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "${VECTOR_CPUS:-0.5}"
+          memory: ${VECTOR_MEMORY:-512M}
+
+  # --- Çekirdek uygulama: control-plane, worker, ui ---
+  # Bu üç servis TEK bir konteyner adına ve ana makine portuna bağlı DEĞİLDİR: uygulama içi güncelleme (Ayarlar → Yama Yönetimi),
+  # yeni sürümü eskisinin YANINDA ikinci bir kopya olarak başlatır (docker compose --scale ... --no-recreate), trafiği gateway
+  # üzerinden yeni kopyaya geçirir ve eski kopyayı ancak boşaldıktan sonra durdurur. Dışarıya açılan tek kapı `gateway`dir.
+  # Kopya sayısını elle değiştirmeyin; güncelleme .env içindeki *_IMAGE değişkenlerini kendisi yazar.
+  control-plane:
+    restart: unless-stopped
+    image: ${CONTROL_PLANE_IMAGE:-qubesight/control-plane:${QUBESIGHT_VERSION:-latest}}
+    build:
+      context: ./cmd/control-plane
+      dockerfile: Dockerfile
+      args:
+        QUBESIGHT_VERSION: ${QUBESIGHT_VERSION:-dev}
+        # "official" = Enterprise code compiled in (-tags ee); the cloud image builds set it in their build .env, a source build leaves "source" (Community).
+        QUBESIGHT_BUILD: ${QUBESIGHT_BUILD:-source}
+    logging: *default-logging
+    # Eski kopya boşalırken açık istekler ve arka plan işleri (assurance.Shutdown) bitsin diye 10 sn'lik Docker varsayılanı yetmez.
+    stop_grace_period: 40s
+    expose:
+      - "8080"
+    environment:
+      - LOG_LEVEL=info
+      - TZ=${TZ:-Europe/Istanbul}
+      # Üretim modu: ENVIRONMENT=production oturum çerezini Secure yapar (HTTPS zorunlu), zayıf yönetici
+      # parolasını ve PostgreSQL'siz açılışı reddeder. HTTPS sonlandırıcı (nginx/Caddy/LB) kurduktan sonra
+      # .env içinde ENVIRONMENT=production yapın. Boşsa düz HTTP ile çalışır (yerel/test).
+      - ENVIRONMENT=${ENVIRONMENT:-}
+      - CLICKHOUSE_ADDR=clickhouse:9000
+      - CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD:?run ./install.sh first, it creates .env and secrets/}
+      - KAFKA_BROKERS=redpanda:29092
+      # Kafka kimlik doğrulaması (docs/KAFKA_AUTH.md): control-plane kuyruk/küme yoklamalarını worker'ın kullanıcısıyla (qs-worker, salt okuma) yapar.
+      # Kullanıcı adı yalnız KAFKA_SASL_ENABLED=true iken verilir (boşsa kimliksiz: SASL açılmamış eski kurulum).
+      - KAFKA_SASL_USERNAME=${KAFKA_SASL_ENABLED:+qs-worker}
+      - KAFKA_SASL_PASSWORD=${KAFKA_WORKER_PASSWORD:-}
+      - KAFKA_SASL_MECHANISM=SCRAM-SHA-256
+      # Filebeat sayfası: dış Filebeat istemcilerinin kullanıcısı (yalnız filebeat-db-logs'a yazar). Parolayı yalnız yönetici, açıkça isteyince görür.
+      - QS_FILEBEAT_KAFKA_USERNAME=${KAFKA_SASL_ENABLED:+qs-filebeat}
+      - QS_FILEBEAT_KAFKA_PASSWORD=${KAFKA_FILEBEAT_PASSWORD:-}
+      - WORKER_URL=http://worker:8088
+      # Açık compose profilleri (isteğe bağlı servisleri, ör. MinIO, durum ekranında doğru göstermek için).
+      - QUBESIGHT_PROFILES=${COMPOSE_PROFILES:-}
+      # SNMP trap alıcısı ayrı bir süreçtir (UDP 162'yi tutar); worker kopyaları portsuz olduğu için yan yana çalışabilir.
+      - SNMP_WORKER_URL=http://snmp-trap:8088
+      # Guardium'un trap göndereceği adres: ana makinenin LAN IP'si (install.sh algılar). Konteynerin kendi adresi Guardium'a erişilemez; boşsa ya da
+      # "localhost" ise control-plane adresi otomatik seçmez, Guardium → Canlı Akış (SNMP) ekranındaki alanın girilmesini ister.
+      - QUBESIGHT_PUBLIC_HOST=${QUBESIGHT_PUBLIC_HOST:-}
+      # Log girişi sanal IP'si (install.sh --vip): Guardium SNMP hedefinin varsayılanı, küme kurulurken kullanılan adres, durum yoklaması.
+      - QUBESIGHT_INGEST_VIP=${QUBESIGHT_INGEST_VIP:-}
+      - QUBESIGHT_INGEST_VIP_PREFIX=${QUBESIGHT_INGEST_VIP_PREFIX:-}
+      # Sanal IP yoklamasının portu: log girişinin yayınlandığı port (küme tanımı yoksa kullanılır).
+      - QUBESIGHT_INGEST_PORT=${SYSLOG_PORT:-5140}
+      # Log alım kaynağı izin listesi (SEC-03): yeni kurulumda install.sh sunucunun bağlı olduğu ağı yazar; control-plane izin listesi ayarı hiç
+      # kaydedilmemişse listeyi bu ağ(lar)la açık ("enforce") başlatır. Boş ya da "off": eski davranış (liste kapalı). Sonra arayüzden yönetilir.
+      - QUBESIGHT_INGEST_ALLOWLIST=${QUBESIGHT_INGEST_ALLOWLIST:-}
+      # Sıcak/soğuk veri (kurulumda sorulur; yalnızca ilk açılışta, ayar hiç kaydedilmemişse okunur, sonra arayüzden yönetilir):
+      # son QUBESIGHT_HOT_DAYS gün ClickHouse'ta; her 10 dakikalık blok QUBESIGHT_COLD_YEARS yıl Object Lock (COMPLIANCE) ile kilitli
+      # S3/MinIO bucket'ında. Kip: off | local (bu yığındaki minio servisi, uç minio:9000) | external (başka sunucudaki S3/MinIO).
+      - QUBESIGHT_COLD_MODE=${QUBESIGHT_COLD_MODE:-}
+      - QUBESIGHT_HOT_DAYS=${QUBESIGHT_HOT_DAYS:-}
+      # Sıcak veri sınırı (kurulumda sorulur: disk doluluğu ya da gün). Eskiden control-plane'e geçmiyordu: kurulumda "disk" seçilse de ilk
+      # açılış "days" kaydediyordu (2.0.107 düzeltmesi). Yalnız ayar hiç kaydedilmemişken okunur; var olan kurulumun ayarı değişmez.
+      - QUBESIGHT_HOT_MODE=${QUBESIGHT_HOT_MODE:-}
+      - QUBESIGHT_HOT_DISK_PERCENT=${QUBESIGHT_HOT_DISK_PERCENT:-}
+      - QUBESIGHT_COLD_YEARS=${QUBESIGHT_COLD_YEARS:-}
+      - QUBESIGHT_COLD_S3_ENDPOINT=${QUBESIGHT_COLD_S3_ENDPOINT:-}
+      - QUBESIGHT_COLD_S3_SECURE=${QUBESIGHT_COLD_S3_SECURE:-}
+      - QUBESIGHT_COLD_S3_BUCKET=${QUBESIGHT_COLD_S3_BUCKET:-}
+      - QUBESIGHT_COLD_S3_ACCESS_KEY=${QUBESIGHT_COLD_S3_ACCESS_KEY:-}
+      - QUBESIGHT_COLD_S3_SECRET_KEY=${QUBESIGHT_COLD_S3_SECRET_KEY:-}
+      # Bulutta (AWS Marketplace): bölge, erişim yolu (iam = sunucunun rolü, anahtarsız) ve kilit kipi (COMPLIANCE | GOVERNANCE).
+      - QUBESIGHT_COLD_S3_REGION=${QUBESIGHT_COLD_S3_REGION:-}
+      - QUBESIGHT_COLD_S3_AUTH=${QUBESIGHT_COLD_S3_AUTH:-}
+      - QUBESIGHT_COLD_LOCK_MODE=${QUBESIGHT_COLD_LOCK_MODE:-}
+      # Kurulumun dili (tr | en; web sihirbazının dili ya da install.sh --language): kullanıcı dil seçmemişse arayüzün (giriş sayfası dahil),
+      # bildirim dili ayarı kaydedilmemişse bildirimlerin dili. Boşsa eski varsayılan (Türkçe).
+      - QUBESIGHT_DEFAULT_LANGUAGE=${QUBESIGHT_DEFAULT_LANGUAGE:-}
+      # AWS Marketplace yetki denetimi (License Manager): yalnız pazaryeri kurulumu yazar; boşsa denetim yoktur (çevrimdışı lisans dosyası).
+      - QUBESIGHT_MARKETPLACE=${QUBESIGHT_MARKETPLACE:-}
+      - QUBESIGHT_AWS_PRODUCT_SKU=${QUBESIGHT_AWS_PRODUCT_SKU:-}
+      - QUBESIGHT_AWS_ENTITLEMENT=${QUBESIGHT_AWS_ENTITLEMENT:-}
+      - QUBESIGHT_AWS_REGION=${QUBESIGHT_AWS_REGION:-}
+      - QUBESIGHT_AWS_INSTANCE_ID=${QUBESIGHT_AWS_INSTANCE_ID:-}
+      # Kurulumda sorulan yedekleme yöntemi ve ayar yedeğinin kilit süresi (gün): yedekleme ayarı hiç kaydedilmemişken varsayılandır; kaydedilince
+      # PostgreSQL'deki ayar geçerlidir (yedekle döner).
+      - QUBESIGHT_BACKUP_METHOD=${QUBESIGHT_BACKUP_METHOD:-}
+      - QUBESIGHT_BACKUP_LOCK_DAYS=${QUBESIGHT_BACKUP_LOCK_DAYS:-}
+      # Kurulumda sorulan beklenen olay hızı: Ayarlar → Benchmark bunu hedef olarak gösterir (orada değiştirilebilir). Boş = tanımsız.
+      - EXPECTED_TPS=${EXPECTED_TPS:-}
+      - EXPECTED_INGEST_PATH=${EXPECTED_INGEST_PATH:-}
+      - EXPECTED_SQL_PROFILE=${EXPECTED_SQL_PROFILE:-}
+      # Bileşenlerin şu anki kaynak sınırları (aynı .env anahtarları): Ayarlar → Benchmark "mevcut ortam" tablosunda hedef için neyin artırılacağını gösterir. Yalnızca bilgi içindir.
+      - LIMIT_WORKER_CPUS=${WORKER_CPUS:-1.0}
+      - LIMIT_WORKER_MEMORY=${WORKER_MEMORY:-1G}
+      - LIMIT_CLICKHOUSE_CPUS=${CLICKHOUSE_CPUS:-2.0}
+      - LIMIT_CLICKHOUSE_MEMORY=${CLICKHOUSE_MEMORY:-4G}
+      - LIMIT_VECTOR_CPUS=${VECTOR_CPUS:-0.5}
+      - LIMIT_VECTOR_MEMORY=${VECTOR_MEMORY:-512M}
+      - LIMIT_REDPANDA_CPUS=${REDPANDA_SMP:-1}
+      - LIMIT_REDPANDA_MEMORY=${REDPANDA_MEMORY:-1G}
+      # Ayarlar → GUI Sertifikası: control-plane, sertifika isteklerini ön kapının yönetim ucuna iletir (iç ağ, kendi belirteci; anahtar
+      # ve sertifika yalnızca ön kapıda saklanır). Belirteç boşsa arayüz "yönetilemiyor" der.
+      - GATEWAY_TLS_URL=${GATEWAY_TLS_URL:-http://gateway:9091}
+      - GATEWAY_TLS_TOKEN=${GATEWAY_TLS_TOKEN:-}
+      # Yama Yönetimi için güncelleme servisi (profil: updater). Boşsa arayüz "kurulu değil" der.
+      - UPDATER_URL=${UPDATER_URL:-}
+      # control-plane → güncelleme servisi belirteci (INTERNAL_API_TOKEN'dan ayrıdır; worker ve ön kapı bunu bilmez).
+      - UPDATER_API_TOKEN=${UPDATER_API_TOKEN:?run ./install.sh first, it creates .env and secrets/}
+      - VECTOR_CONFIG_PATH=/etc/qubesight/vector/vector.yaml
+      - POSTGRES_HOST=metadata-db
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=qubesight_metadata
+      - POSTGRES_USER=qubesight_admin
+      - POSTGRES_PASSWORD_FILE=/run/secrets/metadata_db_password
+      - POSTGRES_RUNTIME_USER=qubesight_app
+      - POSTGRES_RUNTIME_PASSWORD_FILE=/run/secrets/metadata_db_app_password
+      # control-plane ↔ worker ortak servis belirteci; boş olursa worker uçları 401 verir, worker açılmaz.
+      - INTERNAL_API_TOKEN=${INTERNAL_API_TOKEN:?run ./install.sh first, it creates .env and secrets/}
+      # Entegrasyon parolalarını (Guardium CLI, Event Hub, tarama hesapları) şifreleyen anahtar. Kaybolursa kayıtlı
+      # parolalar çözülemez: .env dosyasını yedekleyin.
+      - GUARDIUM_SECRET_KEY=${GUARDIUM_SECRET_KEY:?run ./install.sh first, it creates .env and secrets/}
+      # Kök anahtarlar yedeğin parolayla mühürlü anahtar emanetinde taşınır; felaketten dönüş onları .env'ye yazar ve buradan control-plane'e
+      # geçer (tanımsızsa boş: MFA GUARDIUM_SECRET_KEY'den türetilir, eski yedek şifrelemesi kullanılmaz).
+      - QUBESIGHT_MFA_KEY=${QUBESIGHT_MFA_KEY:-}
+      - BACKUP_ENCRYPTION_KEY=${BACKUP_ENCRYPTION_KEY:-}
+      # Yalnız eski kurulumdan taşıma: Guardium sertifika güveni PostgreSQL'dedir (Guardium ayarları → Sertifika doğrulaması). Bu değer
+      # yalnız o ayar hiç kaydedilmemişse bir kez okunur; yeni kurulum yazmaz.
+      - GUARDIUM_TLS_INSECURE_SKIP_VERIFY=${GUARDIUM_TLS_INSECURE_SKIP_VERIFY:-}
+      # İlk yönetici: kurulum betiği düz parolayı (BOOTSTRAP_ADMIN_PASSWORD), kurulum sihirbazı yalnızca bcrypt özetini
+      # (BOOTSTRAP_ADMIN_PASSWORD_HASH_B64) yazar; özet verilmişse o kullanılır. İkisi de boşsa control-plane rastgele bir parola
+      # üretip SECRETS_DIR/admin_password dosyasına yazar (docker compose exec control-plane cat /var/lib/qubesight/secrets/admin_password).
+      - BOOTSTRAP_ADMIN_USER=${BOOTSTRAP_ADMIN_USER:-admin}
+      - BOOTSTRAP_ADMIN_PASSWORD=${BOOTSTRAP_ADMIN_PASSWORD:-}
+      - BOOTSTRAP_ADMIN_PASSWORD_HASH_B64=${BOOTSTRAP_ADMIN_PASSWORD_HASH_B64:-}
+      # Pazaryeri ilk açılışı: kurulum yöneticisi ilk girişte parola değiştirmek zorunda açılır (ilk kurulumda, istek kabul edilmeden önce).
+      - BOOTSTRAP_ADMIN_MUST_CHANGE=${BOOTSTRAP_ADMIN_MUST_CHANGE:-}
+      - BOOTSTRAP_ADMIN_CREDENTIALS_IN=${BOOTSTRAP_ADMIN_CREDENTIALS_IN:-}
+      # İlk kurulumda (boş kullanıcı tablosu) hesap yöneticisi (access manager) hesabı da açılır: parolası rastgele üretilip
+      # SECRETS_DIR/accessmgr_password dosyasına yazılır (docker compose exec control-plane cat /var/lib/qubesight/secrets/accessmgr_password)
+      # ve ilk girişte değiştirilmesi zorunludur. Kapatmak için BOOTSTRAP_ACCESS_MANAGER_USER=none.
+      - BOOTSTRAP_ACCESS_MANAGER_USER=${BOOTSTRAP_ACCESS_MANAGER_USER:-accessmgr}
+      - SECRETS_DIR=/var/lib/qubesight/secrets
+      - BACKUP_DIR=/var/lib/qubesight/backups
+      - RESTORE_MYSQL_ADDR=restore-mysql:3306
+      # Bilerek kurulmayan bileşenler topoloji panosunda kırmızı değil "boşta" görünür.
+      - TOPOLOGY_OPTIONAL_NODES=${TOPOLOGY_OPTIONAL_NODES:-minio-s3}
+    volumes:
+      - ${QUBESIGHT_DATA_DIR:-.}/archive_drop:/var/lib/qubesight/archive-drop
+      - ./pipeline/vector:/etc/qubesight/vector
+      - ${QUBESIGHT_VOL_BACKUPS:-qubesight_backups}:/var/lib/qubesight/backups
+      - qubesight_cp_secrets:/var/lib/qubesight/secrets
+      # Soru-cevap asistanının modeli ve anahtarı (assistant servisiyle ortak; model ekrandan indirilir).
+      - ${QUBESIGHT_VOL_MODELS:-qubesight_models}:/var/lib/qubesight/models
+      - ${QUBESIGHT_SECRETS_DIR:-./secrets}/metadata_db_password:/run/secrets/metadata_db_password:ro
+      - ${QUBESIGHT_SECRETS_DIR:-./secrets}/metadata_db_app_password:/run/secrets/metadata_db_app_password:ro
+    secrets:
+      - metadata_db_password
+      - metadata_db_app_password
+    networks:
+      - default
+      - metadata_private
+      - ops_private
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+      metadata-db:
+        condition: service_healthy
+      # Yerel soğuk depo (profil minio): control-plane ilk açılışta kilitli bucket'ı oluşturur. Profil kapalıysa bu bağımlılık yok sayılır.
+      minio:
+        condition: service_healthy
+        required: false
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "${CONTROL_PLANE_CPUS:-1.0}"
+          memory: ${CONTROL_PLANE_MEMORY:-1536M}
+
+  # İşleme worker'ı: Kafka/Event Hub/Kinesis alımı, restore, sağlık denetimi. Ana makine portu yoktur (control-plane servis
+  # adıyla erişir), bu yüzden güncelleme sırasında eski ve yeni kopya aynı Kafka tüketici grubunda yan yana çalışır:
+  # eski kopya zarifçe boşalırken (en çok ~75 sn) yeni kopya bölümleri devralır; teslim "en az bir kez" + deterministik kimlik.
+  worker:
+    restart: unless-stopped
+    image: ${WORKER_IMAGE:-qubesight/worker:${QUBESIGHT_VERSION:-latest}}
+    build:
+      context: ./cmd/control-plane
+      dockerfile: ../worker/Dockerfile
+      args:
+        QUBESIGHT_VERSION: ${QUBESIGHT_VERSION:-dev}
+        # "official" = Enterprise code compiled in (-tags ee); the cloud image builds set it in their build .env, a source build leaves "source" (Community).
+        QUBESIGHT_BUILD: ${QUBESIGHT_BUILD:-source}
+    logging: *default-logging
+    # Worker kapanışı: alım ~20 sn, bulut tüketicileri ~45 sn, HTTP ~10 sn boşaltır (Docker'ın 10 sn'lik SIGKILL'i yarım bırakırdı).
+    stop_grace_period: 100s
+    expose:
+      - "8088"
+    environment:
+      - LOG_LEVEL=info
+      - TZ=${TZ:-Europe/Istanbul}
+      - WORKER_ROLE=processing
+      # AWS Marketplace kurulumunda kayıtlı pazaryeri yetkisine (License Manager) güvenilir; denetimi control-plane yapar.
+      - QUBESIGHT_MARKETPLACE=${QUBESIGHT_MARKETPLACE:-}
+      - CLICKHOUSE_ADDR=clickhouse:9000
+      - CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD:?run ./install.sh first, it creates .env and secrets/}
+      - KAFKA_BROKERS=redpanda:29092
+      # Kafka kimlik doğrulaması: qs-worker raw-db-logs / filebeat-db-logs okur, qubesight-* tüketici gruplarına katılır (docs/KAFKA_AUTH.md).
+      - KAFKA_SASL_USERNAME=${KAFKA_SASL_ENABLED:+qs-worker}
+      - KAFKA_SASL_PASSWORD=${KAFKA_WORKER_PASSWORD:-}
+      - KAFKA_SASL_MECHANISM=SCRAM-SHA-256
+      - VECTOR_SYSLOG_ADDR=vector:5140
+      - CONTROL_PLANE_URL=http://control-plane:8080
+      - INTERNAL_API_TOKEN=${INTERNAL_API_TOKEN:?run ./install.sh first, it creates .env and secrets/}
+      - GUARDIUM_SECRET_KEY=${GUARDIUM_SECRET_KEY:?run ./install.sh first, it creates .env and secrets/}
+      - PORT=8088
+      # Alım ayarları (isteğe bağlı): düşük olay hızında en kötü gecikme flush aralığıdır; büyük SQL'lerde bellek bayt sınırıyla korunur (bkz. docs/PERFORMANCE.md).
+      - INGEST_FLUSH_INTERVAL=${INGEST_FLUSH_INTERVAL:-30s}
+      - INGEST_BATCH_MAX_BYTES=${INGEST_BATCH_MAX_BYTES:-33554432}
+      # ClickHouse bağlantı sıkıştırması: aynı hosttaki ClickHouse için lz4 (kodun varsayılanı ZSTD, yavaş/uzak ağlar içindir ve ağır SQL'de worker CPU'sunun ≈ %18'ini yer; docs/PERFORMANCE.md). Uzak ClickHouse için zstd yazın.
+      - CLICKHOUSE_COMPRESSION=${CLICKHOUSE_COMPRESSION:-lz4}
+      # Kalıcı zamanlama/restore işleri için metadata PostgreSQL: yalnızca DML yetkili çalışma rolü (yönetici parolası yok).
+      - POSTGRES_HOST=metadata-db
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=qubesight_metadata
+      - POSTGRES_RUNTIME_USER=qubesight_app
+      - POSTGRES_RUNTIME_PASSWORD_FILE=/run/secrets/metadata_db_app_password
+      # Guardium arşiv geri yükleme (profil: restore). Veri dizini MySQL ile paylaşılır (IMPORT TABLESPACE).
+      - RESTORE_MYSQL_DSN=root:${RESTORE_MYSQL_ROOT_PASSWORD:?run ./install.sh first, it creates .env and secrets/}@tcp(restore-mysql:3306)/?charset=utf8mb4&parseTime=true&sql_mode=%27%27
+      - RESTORE_MYSQL_DATADIR=/var/lib/guardium-restore-mysql
+      - RESTORE_WORKDIR=/tmp/guardium-restore
+      # Sunucu kaynakları (2.0.139, docs/ALARMS_CLUSTER_SILENCE_AND_HOST.md C1/AM8): sunucunun /proc'u ile veri (ClickHouse) ve yedek dizinleri
+      # aşağıda SALT OKUNUR bağlanır; worker dakikada bir bellek/işlemci/disk ölçer (Sistem ve Küme → Durum, disk/bellek/işlemci alarmları,
+      # Saklama ekranındaki dolma tahmini). Bağlama yoksa (eski compose) bellek/işlemci konteynerden görülür ve alarmı değerlendirilmez; disk
+      # ClickHouse'tan okunur. /proc bağlanamayan ortamda .env'de QUBESIGHT_HOST_PROC_SOURCE boş bir dizine çevrilebilir (ölçüm konteynere döner).
+      - QUBESIGHT_HOST_PROC=/hostfs/proc
+      - QUBESIGHT_HOST_PATHS=data,backup
+    volumes:
+      - ${QUBESIGHT_VOL_RESTORE_MYSQL:-restore_mysql_data}:/var/lib/guardium-restore-mysql
+      - ${QUBESIGHT_VOL_RESTORE_SCRATCH:-restore_scratch}:/tmp/guardium-restore
+      - ${QUBESIGHT_SECRETS_DIR:-./secrets}/metadata_db_app_password:/run/secrets/metadata_db_app_password:ro
+      - ${QUBESIGHT_HOST_PROC_SOURCE:-/proc}:/hostfs/proc:ro
+      - ${QUBESIGHT_DATA_DIR:-.}/clickhouse_data:/hostfs/data:ro
+      - ${QUBESIGHT_VOL_BACKUPS:-qubesight_backups}:/hostfs/backup:ro
+    secrets:
+      - metadata_db_app_password
+    networks:
+      - default
+      - metadata_private
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+      control-plane:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8088/readyz"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "${WORKER_CPUS:-1.0}"
+          memory: ${WORKER_MEMORY:-1G}
+
+  # Guardium SNMP trap alıcısı: worker ile AYNI imaj, ayrı rol. UDP 162'yi tek başına tutar; böylece işleme worker'ı portsuz
+  # kalır ve yan yana ikinci kopya olarak başlatılabilir. Bu servis güncellemede yerinde yenilenir (birkaç saniyelik trap boşluğu;
+  # trap'ler UDP olduğundan gönderici yeniden denemez — bu bilinen ve belgelenmiş tek boşluktur).
+  snmp-trap:
+    restart: unless-stopped
+    image: ${SNMP_TRAP_IMAGE:-${WORKER_IMAGE:-qubesight/worker:${QUBESIGHT_VERSION:-latest}}}
+    logging: *default-logging
+    stop_grace_period: 30s
+    ports:
+      # Guardium SNMP trap alıcısı (UDP)
+      - "${BIND_PUBLIC:-0.0.0.0}:${SNMP_TRAP_PORT:-162}:162/udp"
+    expose:
+      - "8088"
+    environment:
+      - LOG_LEVEL=info
+      - TZ=${TZ:-Europe/Istanbul}
+      - WORKER_ROLE=snmp
+      - SNMP_TRAP_ADDR=0.0.0.0:162
+      - CLICKHOUSE_ADDR=clickhouse:9000
+      - CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD:?run ./install.sh first, it creates .env and secrets/}
+      - KAFKA_BROKERS=redpanda:29092
+      - KAFKA_SASL_USERNAME=${KAFKA_SASL_ENABLED:+qs-worker}
+      - KAFKA_SASL_PASSWORD=${KAFKA_WORKER_PASSWORD:-}
+      - KAFKA_SASL_MECHANISM=SCRAM-SHA-256
+      - VECTOR_SYSLOG_ADDR=vector:5140
+      - CONTROL_PLANE_URL=http://control-plane:8080
+      - INTERNAL_API_TOKEN=${INTERNAL_API_TOKEN:?run ./install.sh first, it creates .env and secrets/}
+      - GUARDIUM_SECRET_KEY=${GUARDIUM_SECRET_KEY:?run ./install.sh first, it creates .env and secrets/}
+      - PORT=8088
+      - POSTGRES_HOST=metadata-db
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=qubesight_metadata
+      - POSTGRES_RUNTIME_USER=qubesight_app
+      - POSTGRES_RUNTIME_PASSWORD_FILE=/run/secrets/metadata_db_app_password
+    volumes:
+      - ${QUBESIGHT_SECRETS_DIR:-./secrets}/metadata_db_app_password:/run/secrets/metadata_db_app_password:ro
+    secrets:
+      - metadata_db_app_password
+    networks:
+      - default
+      - metadata_private
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+      control-plane:
+        condition: service_healthy
+      vector:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8088/readyz"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+
+  ui:
+    restart: unless-stopped
+    image: ${UI_IMAGE:-qubesight/ui:${QUBESIGHT_VERSION:-latest}}
+    build:
+      context: ./ui
+      dockerfile: Dockerfile
+      args:
+        QUBESIGHT_VERSION: ${QUBESIGHT_VERSION:-dev}
+    logging: *default-logging
+    stop_grace_period: 20s
+    expose:
+      - "3000"
+    environment:
+      - NODE_ENV=production
+      - HOSTNAME=0.0.0.0
+      - PORT=3000
+    depends_on:
+      control-plane:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:3000/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+
+  # --- Ön kapı: kullanıcıya açık TEK giriş ---
+  # UI (:UI_PORT) ve API (:API_PORT) bu servisten yayınlanır. /api/v1/* control-plane'e, geri kalanı UI'ye gider. Güncelleme sırasında
+  # trafiği eski kopyadan yeni kopyaya istek düşürmeden taşır ve her ikisi de erişilemezken kendiliğinden yenilenen bir bakım sayfası gösterir.
+  # Küçük ve nadiren değişir; kendisinin güncellenmesi birkaç saniyelik bağlantı kesintisi içerir (UI/API güncellemesi içermez).
+  gateway:
+    restart: unless-stopped
+    image: ${GATEWAY_IMAGE:-qubesight/gateway:${QUBESIGHT_VERSION:-latest}}
+    build:
+      context: ./cmd/control-plane
+      dockerfile: ../gateway/Dockerfile
+      args:
+        QUBESIGHT_VERSION: ${QUBESIGHT_VERSION:-dev}
+    container_name: ${COMPOSE_PROJECT_NAME:-qubesight}_gateway
+    logging: *default-logging
+    stop_grace_period: 15s
+    ports:
+      - "${BIND_PUBLIC:-0.0.0.0}:${UI_PORT:-3000}:8080"
+      - "${BIND_ADMIN:-127.0.0.1}:${API_PORT:-8085}:8081"
+    environment:
+      - GATEWAY_UI_URL=http://ui:3000
+      - GATEWAY_API_URL=http://control-plane:8080
+      - GATEWAY_STATE_FILE=/state/upstreams.json
+      - UPDATER_URL=${UPDATER_URL:-}
+      # Yönetim ucunun (:9091) belirteci: yalnızca güncelleme servisi ve bu servis bilir. İnternete açık bu süreç, başka servisleri
+      # açan INTERNAL_API_TOKEN'ı taşımaz.
+      - GATEWAY_ADMIN_TOKEN=${GATEWAY_ADMIN_TOKEN:?run ./install.sh first, it creates .env and secrets/}
+      # İsteğe bağlı: önünüzde TLS sonlandırıcı/yük dengeleyici varsa adresi (virgülle ayrılmış adres/CIDR). Yalnızca ondan gelen
+      # X-Forwarded-For/-Proto başlıklarına güvenilir; boşsa istemci başlıkları atılır ve gerçek bağlantı adresi yazılır.
+      - GATEWAY_TRUSTED_PROXIES=${GATEWAY_TRUSTED_PROXIES:-}
+      - GATEWAY_MAX_CONNS=${GATEWAY_MAX_CONNS:-}
+      - GATEWAY_BODY_IDLE_SECONDS=${GATEWAY_BODY_IDLE_SECONDS:-}
+      # HTTPS: kullanıcıya açık iki port TLS (1.2+) ile sunulur; aynı porta gelen düz HTTP https'e yönlendirilir (sağlık ucu ve
+      # GATEWAY_TRUSTED_PROXIES hariç). Sertifikayı Ayarlar → GUI Sertifikası değiştirir (yeniden başlatma gerekmez). GATEWAY_TLS=off yalnızca
+      # önünüzde kendi TLS sonlandırıcınız varsa kullanılmalıdır.
+      - GATEWAY_TLS=${GATEWAY_TLS:-on}
+      # Kendinden imzalı sertifikanın kapsadığı adlar/IP'ler (virgülle; localhost, 127.0.0.1 ve ::1 her zaman eklenir).
+      - GATEWAY_TLS_HOSTS=${GATEWAY_TLS_HOSTS:-}
+      # Sertifika yönetim ucunun belirteci: yalnızca control-plane ve bu servis bilir (GATEWAY_ADMIN_TOKEN'dan ayrıdır).
+      - GATEWAY_TLS_TOKEN=${GATEWAY_TLS_TOKEN:-}
+    volumes:
+      - qubesight_updater:/state:ro
+      # Sertifika deposu (özel anahtar yalnızca burada durur) ve kurulumun bıraktığı ilk sertifika (salt okunur; depo boşsa içe aktarılır).
+      - qubesight_gateway_tls:/tls
+      - ${QUBESIGHT_SECRETS_DIR:-./secrets}/tls:/seed:ro
+    networks:
+      - default
+      - ops_private
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/qubesight-gateway", "-healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 3s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
+
+  # --- Güncelleme servisi (profil: updater; varsayılan açık) ---
+  # İmzalı yama paketlerini doğrular ve yığına uygular. Docker soketine erişen TEK bileşendir (kök yetkisine denktir): yalnızca
+  # iç `ops_private` ağında dinler, çağıranı UPDATER_API_TOKEN ile doğrular ve serbest komut kabul etmez. İstemiyorsanız
+  # ./install.sh --no-updater ile kapatın (arayüzdeki Yama Yönetimi "kurulu değil" der; güncellemeler elle yapılır).
+  # Compose projesi, ana makinedeki AYNI mutlak yola bağlanır (docker compose yolları ana makine daemon'una olduğu gibi iletir).
+  updater:
+    profiles: ["updater"]
+    restart: unless-stopped
+    image: ${UPDATER_IMAGE:-qubesight/updater:${QUBESIGHT_VERSION:-latest}}
+    build:
+      context: ./cmd/control-plane
+      dockerfile: ../updater/Dockerfile
+      args:
+        QUBESIGHT_VERSION: ${QUBESIGHT_VERSION:-dev}
+    container_name: ${COMPOSE_PROJECT_NAME:-qubesight}_updater
+    logging: *default-logging
+    stop_grace_period: 60s
+    working_dir: ${QUBESIGHT_HOST_DIR:?run ./install.sh first, it creates .env and secrets/}
+    environment:
+      - TZ=${TZ:-Europe/Istanbul}
+      - UPDATER_API_TOKEN=${UPDATER_API_TOKEN:?run ./install.sh first, it creates .env and secrets/}
+      - GATEWAY_ADMIN_TOKEN=${GATEWAY_ADMIN_TOKEN:?run ./install.sh first, it creates .env and secrets/}
+      - COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME:-qubesight}
+      - QUBESIGHT_STACK_DIR=${QUBESIGHT_HOST_DIR}
+      - UPDATER_STATE_DIR=/var/lib/qubesight-updater
+      - UPDATER_LISTEN=:9090
+      - GATEWAY_ADMIN_URL=http://gateway:9091
+      - UPDATER_MAX_UPLOAD_BYTES=${PATCH_MAX_UPLOAD_BYTES:-8589934592}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${QUBESIGHT_HOST_DIR}:${QUBESIGHT_HOST_DIR}
+      - ${QUBESIGHT_SECRETS_DIR:?run ./install.sh first, it creates .env and secrets/}:${QUBESIGHT_SECRETS_DIR}:ro
+      - qubesight_updater:/var/lib/qubesight-updater
+    networks:
+      - ops_private
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9090/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+
+  # --- İsteğe bağlı: profil "restore" (Guardium arşiv geri yükleme) ---
+  # Soru-cevap asistanı (isteğe bağlı, COMPOSE_PROFILES=…,assistant): "ahmet ne zaman DROP DATABASE yapmış?" gibi bir soruyu yerel dil modeli
+  # (Gemma 3 4B, Q4_K_M) bir sorgu planına çevirir; SQL'i ve cevabı control-plane kurar, model veriyi görmez. control-plane imajındaki
+  # llama.cpp sunucusunu çalıştırır. Model (~2,5 GB) imajda değildir: Tehdit Analizi → Analiz motoru ekranından indirilir (ya da
+  # modeller birimine konur); gelene kadar servis bekler. Anahtarı control-plane üretir (modeller birimi + PostgreSQL).
+  # Bellek: model yalnız kullanılırken yüklüdür (~4 GB). ASSISTANT_IDLE_SECONDS (varsayılan 900) boyunca soru gelmezse llama-server uykuya
+  # geçer ve modeli bellekten atar (~15 MB kalır); sonraki soru modeli yeniden yükler (lab: ~10–15 sn). Sağlık denetimi uyandırmaz.
+  # --cache-ram 1024: istem önbelleği üst sınırı (varsayılan 8 GB; uzun açık kalan süreç bu yüzden 5+ GB'a büyüyordu).
+  # Kümede başka düğümler bu sunucuyu kullanacaksa ASSISTANT_BIND'i bu sunucunun LAN adresi yapın ve ekrandan adresi girin.
+  assistant:
+    profiles: ["assistant"]
+    restart: unless-stopped
+    image: ${CONTROL_PLANE_IMAGE:-qubesight/control-plane:${QUBESIGHT_VERSION:-latest}}
+    logging: *default-logging
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        m=/var/lib/qubesight/models/gemma-3-4b-it-Q4_K_M.gguf; k=/var/lib/qubesight/models/.assistant-key; st=/var/lib/qubesight/models/.assistant-node
+        mem=$$(awk '/^MemTotal:/{print $$2}' /proc/meminfo); cpu=$$(nproc)
+        until [ -s "$$m" ] && [ -s "$$k" ]; do echo "[assistant] model ve anahtar bekleniyor: $$m"; echo "state=waiting_model mem_kb=$$mem cpus=$$cpu" > "$$st"; sleep 30; done
+        echo "state=running mem_kb=$$mem cpus=$$cpu" > "$$st"
+        exec nice -n 10 /app/embed/llama-server -m "$$m" --api-key-file "$$k" --host 0.0.0.0 --port 8080 --jinja -c 4096 -np 1 \
+          -t "$${ASSISTANT_THREADS:-4}" --no-webui --sleep-idle-seconds "$${ASSISTANT_IDLE_SECONDS:-900}" --cache-ram 1024
+    environment:
+      - ASSISTANT_THREADS=${ASSISTANT_THREADS:-4}
+      - ASSISTANT_IDLE_SECONDS=${ASSISTANT_IDLE_SECONDS:-900}
+    volumes:
+      - ${QUBESIGHT_VOL_MODELS:-qubesight_models}:/var/lib/qubesight/models
+    ports:
+      - "${ASSISTANT_BIND:-127.0.0.1}:${ASSISTANT_PORT:-18090}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8080/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
+    deploy:
+      resources:
+        limits:
+          cpus: "${ASSISTANT_CPUS:-4.0}"
+          memory: ${ASSISTANT_MEMORY:-6G}
+
+  restore-mysql:
+    profiles: ["restore"]
+    restart: unless-stopped
+    image: mysql:8.4
+    container_name: ${COMPOSE_PROJECT_NAME:-qubesight}_restore_mysql
+    logging: *default-logging
+    command: --mysql-native-password=ON
+    environment:
+      MYSQL_ROOT_PASSWORD: "${RESTORE_MYSQL_ROOT_PASSWORD:?run ./install.sh first, it creates .env and secrets/}"
+    volumes:
+      - ${QUBESIGHT_VOL_RESTORE_MYSQL:-restore_mysql_data}:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: ${RESTORE_MYSQL_MEMORY:-2G}
+
+# Veri diski (install.sh --data-dir / web sihirbazı; .env: QUBESIGHT_DATA_DIR): bağlama yolları ${QUBESIGHT_DATA_DIR:-.}/… biçimindedir; büyüyen
+# birimler ise ${QUBESIGHT_VOL_*:-birim} ile verilir: anahtar boşken aşağıdaki adlandırılmış birim kullanılır (var olan kurulumlar değişmez),
+# install.sh yeni kurulumda anahtarı veri dizinindeki bir yola ayarlarsa o yol bağlanır. Ayrıntı: docs/INSTALL.md "Veri diski".
+volumes:
+  qubesight_models:
+  vector_data:
+  metadata_pgdata:
+  qubesight_backups:
+  qubesight_cp_secrets:
+  qubesight_gateway_tls:
+  qubesight_updater:
+  restore_mysql_data:
+  restore_scratch:
+
+networks:
+  default:
+    driver: bridge
+  # Metadata PostgreSQL yalnızca bu iç ağda yaşar (ana makineye port açılmaz). Yalnız control-plane ve worker
+  # bağlanır; UI bu ağda değildir.
+  metadata_private:
+    internal: true
+    driver: bridge
+  # Yönetim ağı: gateway, güncelleme servisi ve control-plane. Dışarıdan ve diğer servislerden erişilemez.
+  ops_private:
+    internal: true
+    driver: bridge
+
+secrets:
+  metadata_db_password:
+    file: ${QUBESIGHT_SECRETS_DIR:-./secrets}/metadata_db_password
+  metadata_db_app_password:
+    file: ${QUBESIGHT_SECRETS_DIR:-./secrets}/metadata_db_app_password

@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: BUSL-1.1
+// Copyright (c) FK Labs LLC. Licensed under the Business Source License 1.1; see LICENSE in the repository root.
+
+// eventhub - Turkish part
+const eventhub = {
+  eventhub: {
+    col: {
+      name: 'Ad',
+      status: 'Bağlantı',
+      bootstrap: 'Bootstrap adresi',
+      topic: 'Topic',
+      security: 'Güvenlik',
+      actionsFor: '{name} eylemleri',
+      testing: 'Sınanıyor…',
+    },
+    subtitle: 'Azure Event Hubs ya da Kafka kaynağından veritabanı olaylarını alır.',
+    info: 'Olayları Kafka protokolüyle (SASL-SSL, port 9093) alır. Mesaj biçimi: tek olay JSON, JSON dizisi ya da {"records":[...]} zarfı; diğer satırlar Log Kuyruğu\'na düşer.',
+    actions: {
+      newIntegration: 'Yeni entegrasyon',
+    },
+    errors: {
+      loadFailed: 'Liste alınamadı',
+      connection: 'Bağlantı hatası',
+      requiredFields: 'Ad, Bootstrap adresi ve Topic (Event Hub adı) zorunludur',
+      saveFailed: 'Kaydedilemedi',
+      deleteFailed: 'Silinemedi',
+    },
+    notices: {
+      saved: 'Kaydedildi',
+      deleted: 'Silindi',
+      testOk: 'Bağlantı başarılı',
+      testFail: 'Bağlantı başarısız',
+    },
+    deleteConfirmTitle: 'Entegrasyon silinsin mi?',
+    deleteConfirm: '"{name}" entegrasyonundan log alımı durur. Daha önce alınan loglar silinmez.',
+    status: {
+      connected: 'Bağlantı doğrulandı',
+      connectedNoMetadata: 'Bağlandı (topic bilgisi yok)',
+      failed: 'Bağlantı hatası',
+      pausedLicense: 'Enterprise özelliği — duraklatıldı',
+      unknown: 'Sınanmadı',
+    },
+    empty: {
+      title: 'Henüz Event Hub entegrasyonu yok',
+      step1: 'Azure\'da bir Event Hub ve Send + Listen politikası oluşturun',
+      step1Info: 'Politikanın bağlantı dizesini kopyalayın: Send ve Listen yetkileri gerekir.',
+      step2: 'İlk entegrasyonu ekle: adres, hub adı, bağlantı dizesi',
+      step2Info: 'Adres ad-alani.servicebus.windows.net:9093 biçimindedir. Redpanda, Confluent veya Upstash için bağlantı dizesini boş bırakın, TLS\'i kapatın.',
+      step3: 'Kaydedin, Sına\'ya basın: worker 15 saniye içinde dinlemeye başlar',
+      step4: 'Olaylar gelir; JSON olmayan satırlar Log Kuyruğu\'na düşer',
+      step4Info: 'Kabul edilen: tek olay JSON, JSON dizisi ya da {"records":[...]} zarfı.',
+      addFirst: 'İlk entegrasyonu ekle',
+    },
+    card: {
+      disabled: 'Devre dışı',
+      tlsOn: 'var',
+      tlsOff: 'yok',
+      eventsReceived: 'Alınan olay',
+      lastEvent: 'Son olay',
+      noEvents: 'Henüz olay yok',
+      workerStatus: 'Worker durumu',
+      listening: 'Dinlemede (~15 sn)',
+      disabledStatus: 'Devre dışı',
+    },
+    form: {
+      editTitle: 'Entegrasyonu düzenle',
+      newTitle: 'Yeni Event Hub entegrasyonu',
+      name: 'Entegrasyon adı',
+      namePh: 'örn. Müşteri A — Prod Audit',
+      sourceLabel: 'Kaynak etiketi:',
+      sourceNamePlaceholder: '<ad>',
+      bootstrap: 'Bootstrap adresi',
+      bootstrapPh: 'örn. ad-alani.servicebus.windows.net:9093',
+      bootstrapInfo: 'Port 9093 ile ad alanı adresi, örn. ad-alani.servicebus.windows.net:9093.',
+      topic: 'Topic (Event Hub adı)',
+      topicPh: 'örn. db-activity-events',
+      consumerGroup: 'Tüketici grubu',
+      connString: 'Bağlantı dizesi (Azure Event Hubs)',
+      connStringHint: 'Verilirse SASL kullanılır (şifreli saklanır). Boş bırakılırsa düz Kafka-uyumlu bağlantı.',
+      saslMechanism: 'SASL mekanizması',
+      saslUser: 'SASL kullanıcısı (MSK)',
+      saslUserPh: 'MSK kullanıcı adı (Azure için boş)',
+      useTls: 'TLS kullan',
+      tlsHint: '(Azure Event Hubs için etkin kalmalı)',
+      saving: 'Kaydediliyor...',
+    },
+  },
+};
+
+export default eventhub;

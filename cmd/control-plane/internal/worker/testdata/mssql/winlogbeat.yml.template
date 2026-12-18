@@ -1,0 +1,30 @@
+winlogbeat.event_logs:
+  - name: Application
+    event_id: 33205
+    provider: [MSSQLSERVER]
+
+# Kafka output: QubeSight Redpanda. In a cluster every broker is listed (writes continue if one fails).
+output.kafka:
+  hosts: ["<qubesight-kafka-host>:9092"]
+  topic: "filebeat-db-logs"
+  # Authentication (SASL/SCRAM): this user may only write to the filebeat-db-logs topic. Replace the password placeholder with the password on the
+  # QubeSight Filebeat page (or use the Filebeat keystore: filebeat keystore add FILEBEAT_KAFKA_PASSWORD, then password: "${FILEBEAT_KAFKA_PASSWORD}").
+  username: "qs-filebeat"
+  password: "<kafka password from the Filebeat page>"
+  sasl.mechanism: SCRAM-SHA-256
+  required_acks: -1
+  compression: gzip
+
+queue.mem:
+  flush.min_events: 1
+  flush.timeout: 1s
+
+processors:
+  - add_host_metadata: ~
+  - add_locale: ~
+  # SAP HANA files only, when HANA writes a zone other than this host's: uncomment and set the zone HANA writes. It must stay AFTER add_locale.
+  # - add_fields:
+  #     when:
+  #       contains: {log.file.path: "/hana/"}
+  #     target: event
+  #     fields: {timezone: "+00:00"}

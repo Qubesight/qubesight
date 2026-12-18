@@ -1,0 +1,44 @@
+# Key=value parsing rule (Pipeline -> New rule wizard; kv_payload group + field mapping). The configuration is generated from the template with the following rule
+# (cmd/control-plane/internal/api/vector_compile_test.go TestVectorKeyValueParserRuleCompilesAndParses):
+#   name "TEST-UX myapp", pattern ^<\d+>(?P<syslog_ts>\w{3} +\d+ [\d:]+) (?P<syslog_host>\S+) myapp: (?P<kv_payload>.*)$
+#   mapping {"user":"db_user","ip":"client_ip","query":"sql","at":"time","__kv_field":"space","__kv_value":"eq"}
+tests:
+  - name: kv_rule_maps_keys_to_columns
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: '<134>Nov  9 18:02:14 app01 myapp: user=alice ip=10.1.1.1 at="2026-11-09 18:02:14" query="SELECT * FROM t WHERE a = 1" dbname=crm custom=7'
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, true)
+              assert_eq!(.db_user, "alice")
+              assert_eq!(.client_ip, "10.1.1.1")
+              assert_eq!(.db_name, "crm")
+              assert_eq!(.sql_query, "SELECT * FROM t WHERE a = 1")
+              assert_eq!(.event_time, "2026-11-09 18:02:14")
+              assert_eq!(.query_type, "DQL_SELECT")
+              assert_eq!(.product, "TEST-UX myapp")
+              assert_eq!(.log_source, "TEST-UX myapp")
+              extra = object!(parse_json!(.extra_fields))
+              assert_eq!(extra.custom, "7")
+              assert!(exists(extra.syslogts))
+              assert!(!exists(extra.user))
+              assert!(!exists(extra.kvpayload))
+
+  # A line that matches no rule and is also not recognised by the built-in parsers: is_parsed=false (the worker puts it in quarantine).
+  - name: kv_rule_unmatched_line_stays_unparsed
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: '<134>1 2026-11-03T07:40:00Z dbowner qs-tls-check - - - QS_INGEST_TLS_E2E_CHECK syslog over TLS'
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, false)

@@ -1,0 +1,761 @@
+tags:
+  - name: Data masking
+    description: |
+      Hassas Veri → Maskeleme (2.0.101; Enterprise, capability `data_masking`; 501 in Community except `GET /suggestions`).
+      No proxy: QubeSight manages the database's OWN masking feature — SQL Server / Azure SQL / SQL MI Dynamic Data Masking, Oracle Data
+      Redaction (DBMS_REDACT, Advanced Security licence), PostgreSQL Anonymizer (`anon` extension, SECURITY LABEL), and a masked view for
+      MySQL / MongoDB (the application must read the view). Db2 is not covered (no scan connector).
+
+      Flow: discovery findings → suggestions → draft rules → preview (dry run: apply/rollback commands, required grants, lock impact,
+      preflight and the live exemption list; changes nothing) → apply (admin + own password; one transaction per rule; verified against the
+      catalog afterwards and rolled back automatically if the mask is not visible) → drift tracking (catalog re-read every 60 min, one node of
+      a cluster) and alerts (`masking-drift`, `masking-exemption-granted`, `masking-live-change`) → evidence report.
+
+      Credentials: applying needs a separate write-capable masking credential on the scan target (`PUT /targets/{id}/credentials`); the scan
+      credential stays read-only. Without it a rule is applied in "DDL export" mode: status `exported`, the commands are returned for the
+      customer's DBA, and drift tracking marks the rule `applied` once the catalog shows the mask. Every write is self-audited
+      (`masking_rule_create/update/delete`, `masking_apply`, `masking_apply_bulk`, `masking_rollback`, `masking_credentials_set/clear`,
+      `masking_evidence_export`); the rule history is in `masking_events`.
+paths:
+  /api/v1/assurance/masking/suggestions:
+    get:
+      tags: [Data masking]
+      operationId: maskingSuggestions
+      summary: Masking suggestions from active-scan findings (readable in Community)
+      description: |
+        One suggestion per column (the strongest finding). Findings marked false positive (rule exceptions, assistant-review decision
+        false_positive or verdict wrong) are skipped. Default masks — card: last 4; national id: first 2 + last 2; IBAN: first 4 + last 4;
+        e-mail: e-mail mask; phone: last 4; birth date: year; credentials: full; other: full. A function that does not fit the column type
+        falls back to a full mask. Card expiry, CVV/CVC and cardholder columns get a full mask (never the card-number mask); phone hints such as
+        `cep` match whole words only. Since 2.0.129 only suggestions of engines that passed a real run (SQL Server, Oracle, PostgreSQL + anon, MySQL/MariaDB,
+        MongoDB) AND whose database can really apply the method (per-database capability: anon installed and transparent masking on, DDM version,
+        DBMS_REDACT visible) are returned; the rest are not listed. `availability` carries the offered engines, how many source databases are hidden and,
+        when sensitive columns were found only from logs, `log_only_columns` with `scan_findings` = 0. Roles admin, analyst, dba, auditor.
+      parameters:
+        - {name: target, in: query, required: false, schema: {type: string}, description: Scan target id.}
+      responses:
+        '200':
+          description: Suggestions.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/MaskSuggestion'}}
+                  engines: {type: array, items: {type: string}, description: Engines whose masking passed a real run (offered).}
+                  availability: {$ref: '#/components/schemas/MaskAvailability'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/v1/assurance/masking/availability:
+    get:
+      tags: [Data masking]
+      operationId: maskingAvailability
+      summary: Per data source and database, whether masking can really be applied (capability check) — 2.0.129
+      description: |
+        PostgreSQL: `anon` present + version + `anon.transparent_dynamic_masking` (state `ready`, `setting_off`, `not_created`, `not_installed` (no anon on the server: listed as needs setup), `none` (engine not on the allow-list: never listed),
+        `unsupported_method` for old anon / Aurora without pg_columnmask), with a reason and a one-line fix in Turkish and English. Other engines: the driver preflight.
+        2.0.139: method `pg_columnmask` (Aurora PostgreSQL 16.10+/17.6+; `not_created` when only available; state `unverified` — not offered — until it
+        has passed a real Aurora run, unless the control plane runs with `QS_MASKING_UNVERIFIED_METHODS=pg_columnmask`) and method `pg_view`
+        (RDS for PostgreSQL: QubeSight-owned masked view `qs_masked_<table>`, ready). Rules store the method as `native`, `columnmask` or `view`.
+        Results are cached for 60 seconds. Roles admin, analyst, dba, auditor; Enterprise.
+      responses:
+        '200':
+          description: Availability.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MaskAvailability'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/v1/assurance/masking/targets:
+    get:
+      tags: [Data masking]
+      operationId: maskingTargets
+      summary: Data sources where masking is offered (verified engine and capability, or rules exist), mode (direct apply / DDL export) and rule counts
+      responses:
+        '200':
+          description: Targets.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/MaskTarget'}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/v1/assurance/masking/rules:
+    get:
+      tags: [Data masking]
+      operationId: maskingRules
+      summary: Desired-state masking rules
+      parameters:
+        - {name: target, in: query, required: false, schema: {type: string}}
+        - {name: status, in: query, required: false, schema: {type: string, enum: [draft, applied, exported, failed, rolled_back, drift]}}
+      responses:
+        '200':
+          description: Rules.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/MaskRule'}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    post:
+      tags: [Data masking]
+      operationId: maskingCreateRules
+      summary: Create draft rules (admin, 1–500 per call)
+      description: An existing draft / rolled-back / failed rule on the same column is updated; an applied one is left unchanged (reported in `errors`).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: array, items: {$ref: '#/components/schemas/MaskRuleInput'}}
+      responses:
+        '201':
+          description: Created rules and per-column errors.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/MaskRule'}}
+                  errors: {type: array, items: {type: object, additionalProperties: {type: string}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/v1/assurance/masking/rules/{id}:
+    put:
+      tags: [Data masking]
+      operationId: maskingUpdateRule
+      summary: Change the function/parameters of a rule that is not applied (admin)
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MaskRuleInput'}
+      responses:
+        '200':
+          description: Updated rule.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MaskRule'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+    delete:
+      tags: [Data masking]
+      operationId: maskingDeleteRule
+      summary: Delete a rule that is not applied (admin)
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+      responses:
+        '204': {description: Deleted.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/assurance/masking/rules/{id}/preview:
+    post:
+      tags: [Data masking]
+      operationId: maskingPreviewRule
+      summary: Dry run — apply/rollback commands, grants, lock impact, preflight, exemptions (admin; changes nothing)
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+      responses:
+        '200':
+          description: Preview.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MaskPreview'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/assurance/masking/rules/{id}/apply:
+    post:
+      tags: [Data masking]
+      operationId: maskingApplyRule
+      summary: Apply one rule (admin + own password)
+      description: Without a masking credential the commands are exported (status `exported`). Side effects — DDL on the target database, `masking_apply` self-audit, rule history.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MaskPassword'}
+      responses:
+        '200':
+          description: Result (status applied / exported / failed; failed results tell whether the commands were rolled back).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MaskApplyResult'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/assurance/masking/apply:
+    post:
+      tags: [Data masking]
+      operationId: maskingApplyBulk
+      summary: Apply selected rules (admin + own password once; one transaction per rule)
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MaskPassword'}
+      responses:
+        '200':
+          description: Per-rule results.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/MaskApplyResult'}}
+                  ok: {type: integer}
+                  failed: {type: integer}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/v1/assurance/masking/rules/{id}/rollback:
+    post:
+      tags: [Data masking]
+      operationId: maskingRollbackRule
+      summary: Roll back an applied/exported rule (admin + own password)
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MaskPassword'}
+      responses:
+        '200':
+          description: Result.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MaskApplyResult'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/assurance/masking/rules/{id}/events:
+    get:
+      tags: [Data masking]
+      operationId: maskingRuleEvents
+      summary: History of one rule
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+      responses:
+        '200':
+          description: Events.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/MaskEvent'}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/v1/assurance/masking/exemptions:
+    get:
+      tags: [Data masking]
+      operationId: maskingExemptions
+      summary: Who can see masked data unmasked (read live from the catalog)
+      parameters:
+        - {name: target, in: query, required: true, schema: {type: string}}
+        - {name: db, in: query, required: false, schema: {type: string}}
+      responses:
+        '200':
+          description: Exemptions.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/MaskExemption'}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/v1/assurance/masking/drift:
+    get:
+      tags: [Data masking]
+      operationId: maskingDrift
+      summary: Last catalog read per target/database and its findings
+      parameters:
+        - {name: target, in: query, required: false, schema: {type: string}}
+      responses:
+        '200':
+          description: Drift rows.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/MaskDriftRow'}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/v1/assurance/masking/drift/check:
+    post:
+      tags: [Data masking]
+      operationId: maskingDriftCheck
+      summary: Re-read one target/database now (admin)
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target_id]
+              properties:
+                target_id: {type: string}
+                db: {type: string}
+      responses:
+        '200':
+          description: Drift row.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MaskDriftRow'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/assurance/masking/evidence:
+    get:
+      tags: [Data masking]
+      operationId: maskingEvidence
+      summary: Evidence report — rules, exemptions, access to masked columns, change history (JSON or CSV)
+      description: The log does not tell whether a result came back masked; users on the exemption list are flagged as possibly unmasked. Self-audited (`masking_evidence_export`).
+      parameters:
+        - {name: target, in: query, required: false, schema: {type: string}}
+        - {name: days, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 365, default: 30}}
+        - {name: format, in: query, required: false, schema: {type: string, enum: [json, csv]}}
+      responses:
+        '200':
+          description: Evidence.
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+            text/csv:
+              schema: {type: string}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/v1/assurance/masking/targets/{id}/grant-script:
+    get:
+      tags: [Data masking]
+      operationId: maskingGrantScript
+      summary: Least-privilege grant script for the masking credential (admin)
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Lines.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  lines: {type: array, items: {type: string}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/assurance/masking/targets/{id}/credentials:
+    put:
+      tags: [Data masking]
+      operationId: maskingSetCredentials
+      summary: Store the write-capable masking credential of a target (admin + own password)
+      description: |
+        Encrypted like the scan credential; never returned. Since 2.0.129 the account is signed in to the data source before it is stored (a failed login is
+        a 400 and nothing is stored) and, where the driver supports it (PostgreSQL), its privileges are probed: the response lists what is missing
+        (`createrole`, `no_owner_role`, `anon_missing`) but the credential is saved. Side effects — `masking_credentials_set` self-audit.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password, current_password]
+              properties:
+                username: {type: string, maxLength: 128}
+                password: {type: string, maxLength: 512, format: password}
+                current_password: {type: string, format: password, description: The admin's own password (re-authentication).}
+      responses:
+        '200':
+          description: Stored (login succeeded). `missing` lists rights the account lacks, each with Turkish and English text.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  saved: {type: boolean}
+                  missing:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        code: {type: string}
+                        message: {type: string}
+                        message_en: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    delete:
+      tags: [Data masking]
+      operationId: maskingClearCredentials
+      summary: Remove the masking credential (target returns to DDL export mode; admin)
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '204': {description: Removed.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/assurance/masking/active:
+    get:
+      tags: [Data masking]
+      operationId: maskingActive
+      summary: Active maskings — every mask QubeSight applied or handed over (2.0.139)
+      description: |
+        One row per rule with status `applied`, `exported` or `drift`: engine, data source, database, object/column, method and driver
+        (`anon`, `pg_columnmask`, `pg_view`, `ddm`, `redaction`, `mysql_view`, `mongo_view`), who applied it and when, last background drift check and
+        the number of access statements run with it. With `verify=1` the catalog is read live, one read connection per (data source, database, method),
+        and `live` is `present`, `missing` or `unreachable`. Read-only: nothing is written (the background drift check remains the only writer).
+        Undo is `POST /rules/{id}/rollback`.
+      parameters:
+        - {name: target, in: query, required: false, schema: {type: string}}
+        - {name: verify, in: query, required: false, schema: {type: string, enum: ['1']}}
+      responses:
+        '200':
+          description: Active maskings.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  verified: {type: boolean}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        rule_id: {type: integer, format: int64}
+                        target_id: {type: string}
+                        target_name: {type: string}
+                        engine: {type: string}
+                        db: {type: string}
+                        schema: {type: string}
+                        table: {type: string}
+                        column: {type: string}
+                        method: {type: string, enum: [native, view, columnmask]}
+                        driver: {type: string}
+                        func: {type: string}
+                        params: {type: object, additionalProperties: true}
+                        status: {type: string}
+                        applied_by: {type: string}
+                        applied_at: {type: string, format: date-time}
+                        checked_at: {type: string, format: date-time}
+                        access: {type: integer}
+                        live: {type: string, enum: [present, missing, unreachable]}
+                        live_error: {type: string, description: Short message (Turkish), e.g. the data source cannot be reached.}
+                        live_error_en: {type: string, description: Short message (English).}
+                        live_error_detail: {type: string, description: 'Technical cause behind live_error (driver error; may name host and port). Shown on request.'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/v1/assurance/masking/targets/{id}/reuse-scan-user:
+    put:
+      tags: [Data masking]
+      operationId: maskingReuseScanUser
+      summary: Apply masks with the target's scan user instead of a separate masking credential (admin + own password; 2.0.139)
+      description: |
+        Off by default. When on, writes use the stored scan credential; a stored masking credential is kept but ignored. Enabling signs in with the scan
+        user and runs the driver's privilege probe; missing rights are returned but the setting is saved. The scan user is meant to be read-only: giving it
+        the write rights of the grant script means the scheduled scan runs with them too. Side effects — `masking_reuse_scan_set` self-audit.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled, current_password]
+              properties:
+                enabled: {type: boolean}
+                current_password: {type: string, format: password, description: The admin's own password (re-authentication).}
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  saved: {type: boolean}
+                  enabled: {type: boolean}
+                  missing:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        code: {type: string}
+                        message: {type: string}
+                        message_en: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+components:
+  schemas:
+    MaskParams:
+      type: object
+      properties:
+        prefix: {type: integer, minimum: 0, maximum: 64}
+        suffix: {type: integer, minimum: 0, maximum: 64}
+        pad: {type: string, maxLength: 32}
+        min: {type: integer, format: int64}
+        max: {type: integer, format: int64}
+        masked_roles: {type: array, items: {type: string}, description: PostgreSQL Anonymizer only — roles that see masked data.}
+    MaskRuleInput:
+      type: object
+      properties:
+        target_id: {type: string}
+        db: {type: string}
+        schema: {type: string}
+        table: {type: string}
+        column: {type: string}
+        data_type: {type: string}
+        label: {type: string}
+        rule_id: {type: string}
+        func: {type: string, enum: [full, partial, email, random, year, "null"]}
+        params: {$ref: '#/components/schemas/MaskParams'}
+    MaskRule:
+      type: object
+      properties:
+        id: {type: integer, format: int64}
+        target_id: {type: string}
+        target_name: {type: string}
+        engine: {type: string}
+        db: {type: string}
+        schema: {type: string}
+        table: {type: string}
+        column: {type: string}
+        data_type: {type: string}
+        label: {type: string}
+        rule_id: {type: string}
+        method: {type: string, enum: [native, view]}
+        func: {type: string}
+        params: {$ref: '#/components/schemas/MaskParams'}
+        status: {type: string, enum: [draft, applied, exported, failed, rolled_back, drift]}
+        apply_ddl: {type: array, items: {type: string}}
+        rollback_ddl: {type: array, items: {type: string}}
+        last_error: {type: string}
+        created_by: {type: string}
+        created_at: {type: string, format: date-time}
+        applied_by: {type: string}
+        applied_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    MaskSuggestion:
+      type: object
+      properties:
+        target_id: {type: string}
+        target_name: {type: string}
+        engine: {type: string}
+        supported: {type: boolean}
+        method: {type: string}
+        db: {type: string}
+        schema: {type: string}
+        table: {type: string}
+        column: {type: string}
+        data_type: {type: string}
+        label: {type: string}
+        rule_id: {type: string}
+        rule_name: {type: string}
+        level: {type: string}
+        confidence: {type: integer, description: Assistant review confidence (-1 = not reviewed).}
+        ai_verdict: {type: string}
+        func: {type: string}
+        params: {$ref: '#/components/schemas/MaskParams'}
+        why: {type: string, description: Reason for the suggested mask (Turkish).}
+        why_en: {type: string, description: Same reason in English.}
+        existing_rule: {type: integer, format: int64}
+        rule_status: {type: string}
+    MaskAvailability:
+      type: object
+      properties:
+        engines: {type: array, items: {type: string}}
+        hidden: {type: integer, description: Source databases with findings where masking is not offered.}
+        log_only_columns: {type: integer}
+        scan_findings: {type: integer}
+        capabilities:
+          type: array
+          items:
+            type: object
+            properties:
+              target_id: {type: string}
+              target_name: {type: string}
+              engine: {type: string}
+              db: {type: string}
+              method: {type: string}
+              state: {type: string}
+              available: {type: boolean}
+              version: {type: string}
+              reason: {type: string}
+              reason_en: {type: string}
+              fix: {type: string}
+              fix_en: {type: string}
+              needs_restart: {type: boolean}
+              detail: {type: string, description: 'Technical cause behind a short reason (driver error; may name host and port). Shown on request.'}
+    MaskTarget:
+      type: object
+      properties:
+        target_id: {type: string}
+        name: {type: string}
+        engine: {type: string}
+        supported: {type: boolean}
+        method: {type: string}
+        direct_apply: {type: boolean, description: A masking credential is stored; otherwise DDL export mode.}
+        masking_user: {type: string}
+        rules: {type: integer}
+        applied: {type: integer}
+        drift: {type: integer}
+        last_checked_at: {type: string}
+        last_check_error: {type: string}
+    MaskPassword:
+      type: object
+      required: [password]
+      properties:
+        password: {type: string, format: password, description: The admin's own password (re-authentication).}
+        ids: {type: array, items: {type: integer, format: int64}, description: Bulk apply only.}
+        access:
+          type: array
+          maxItems: 50
+          items: {type: string}
+          description: |
+            Single apply, PostgreSQL masked view only (2.0.139) — the access statements the admin ticked in the preview, verbatim. The server regenerates the
+            list and runs only statements that are both generated and ticked, after the view is applied and verified.
+    MaskStmt:
+      type: object
+      properties:
+        text: {type: string}
+        db: {type: string}
+    MaskExemption:
+      type: object
+      properties:
+        principal: {type: string}
+        kind: {type: string, enum: [unmask, exempt_redaction, owner, unmasked_role, base_table_select, superuser]}
+        scope: {type: string}
+        object: {type: string}
+    MaskPreview:
+      type: object
+      properties:
+        rule: {$ref: '#/components/schemas/MaskRule'}
+        plan:
+          type: object
+          properties:
+            engine: {type: string}
+            method: {type: string}
+            apply: {type: array, items: {$ref: '#/components/schemas/MaskStmt'}}
+            rollback: {type: array, items: {$ref: '#/components/schemas/MaskStmt'}}
+            grants: {type: array, items: {type: string}}
+            warnings: {type: array, items: {type: string}}
+            lock: {type: string}
+        apply: {type: array, items: {type: string}}
+        rollback: {type: array, items: {type: string}}
+        direct_apply: {type: boolean}
+        preflight: {type: array, items: {type: string}}
+        preflight_ok: {type: boolean}
+        exemptions: {type: array, items: {$ref: '#/components/schemas/MaskExemption'}}
+        catalog_note: {type: string}
+        access:
+          type: array
+          description: PostgreSQL masked view (2.0.139) — GRANT on the view / REVOKE on the base table per masked role; none runs unless ticked.
+          items:
+            type: object
+            properties:
+              text: {type: string}
+              undo: {type: string}
+              kind: {type: string, enum: [grant_view, revoke_base]}
+              role: {type: string}
+        access_notes: {type: array, items: {type: string}, description: Why a step is not offered ("TR\u001fEN").}
+        access_undo: {type: array, items: {type: string}, description: Applied rule — access statements the rollback runs first.}
+    MaskApplyResult:
+      type: object
+      properties:
+        id: {type: integer, format: int64}
+        column: {type: string}
+        status: {type: string}
+        applied: {type: array, items: {type: string}}
+        rolled_back: {type: boolean}
+        error: {type: string}
+        exported: {type: array, items: {type: string}}
+        access: {type: array, items: {type: string}, description: Access statements that ran (2.0.139).}
+        access_error: {type: string, description: An access statement failed; the ones that ran were undone, the mask stays applied.}
+        access_error_en: {type: string}
+    MaskEvent:
+      type: object
+      properties:
+        id: {type: integer, format: int64}
+        rule_id: {type: integer, format: int64}
+        target_id: {type: string}
+        action: {type: string}
+        actor: {type: string}
+        outcome: {type: string}
+        ddl: {type: array, items: {type: string}}
+        details:
+          type: object
+          additionalProperties: true
+          description: >-
+            Action-specific fields. Texts are Turkish with the English next to them in a `_en` field (`note` / `note_en`, `error` /
+            `error_en`, `detail` / `detail_en`).
+        at: {type: string, format: date-time}
+    MaskDriftRow:
+      type: object
+      properties:
+        target_id: {type: string}
+        target_name: {type: string}
+        db: {type: string}
+        checked_at: {type: string, format: date-time}
+        ok: {type: boolean}
+        error: {type: string}
+        masks:
+          type: array
+          items:
+            type: object
+            properties:
+              schema: {type: string}
+              table: {type: string}
+              column: {type: string}
+              function: {type: string}
+        exemptions: {type: array, items: {$ref: '#/components/schemas/MaskExemption'}}
+        findings:
+          type: array
+          items:
+            type: object
+            properties:
+              kind: {type: string, enum: [removed, target_missing, exemption_granted, adopted]}
+              rule_id: {type: integer, format: int64}
+              column: {type: string}
+              principal: {type: string}
+              detail: {type: string}

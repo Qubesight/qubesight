@@ -1,0 +1,11 @@
+{
+  "name": "qubesight",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "setup": "node scripts/installer/setup.cjs",
+    "test:installer": "node --test scripts/installer/test/*.test.mjs"
+  }
+}

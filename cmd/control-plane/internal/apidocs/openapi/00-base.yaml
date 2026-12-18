@@ -1,0 +1,143 @@
+openapi: 3.0.3
+info:
+  title: QubeSight Control Plane API
+  version: "2"
+  description: |
+    HTTP API of the QubeSight control plane. Every endpoint requires authentication unless it is explicitly marked as public
+    (`security: []`): sign-in, MFA second step, SSO redirects/status, health probes, the e-mail action-link preview, the
+    installation's root certificate download and the cluster peer path of the local assistant (`/api/v1/assistant/peer/*`, which
+    checks the cluster's assistant API key itself instead of a session).
+
+    **Authentication**
+    - Browser sessions: `POST /api/v1/auth/login` sets the `qubesight_session` cookie (HttpOnly) and the `qubesight_csrf` cookie.
+      Every cookie-authenticated mutating request (POST, PUT, PATCH, DELETE) must echo the CSRF cookie value in the `X-CSRF-Token` header.
+    - API clients: send the session token as `Authorization: Bearer <token>` (no CSRF header needed).
+    - Internal service calls (`/api/v1/internal/*`) use the `X-Internal-Token` header and are not available to user sessions.
+
+    **Authorization**
+    Access is decided by role (`admin`, `analyst`, `dba`, `auditor`, `access_manager`) and by licensed capability. A request outside
+    the caller's role returns `403`. Most reads are open to the data roles (admin, analyst, dba, auditor); requests that change product or
+    integration configuration (Guardium integration/policies/groups/SNMP, stream sources, ingest and system policies, shared report
+    templates, time zone, assets, archive sources) are admin only, while daily data work (running reports, acknowledging alerts, health
+    re-checks) stays open to analyst and dba. Some actions need an explicit permission for non-admin roles: `restore:trigger`,
+    `reports:export`, `policies:reinstall`. A request for a module that is not licensed or not enabled returns `501` with
+    `{"error": "capability_disabled", "message": "...", "capability": "<id>"}`.
+
+    **Errors**
+    Errors are JSON objects. Most handlers return `{"status": "failed", "error": "...", "detail": "..."}` (see `Error`); authentication
+    errors return `{"error": "<code>", "message": "..."}`. Clients should read `error` first, then `detail` or `message`.
+
+    **Conventions**
+    Timestamps are RFC 3339 in UTC unless stated otherwise. Human-readable messages may be Turkish or English depending on the endpoint;
+    machine-readable codes and field names are stable.
+servers:
+  - url: /
+    description: Same origin as the web UI (the gateway forwards /api/v1/* to the control plane).
+security:
+  - sessionCookie: []
+  - bearerAuth: []
+tags: []
+paths: {}
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: qubesight_session
+      description: 'Session cookie set by `POST /api/v1/auth/login`. Mutating requests also need the `X-CSRF-Token` header.'
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: 'Session token returned by `POST /api/v1/auth/login`, sent as `Authorization: Bearer <token>`.'
+    internalToken:
+      type: apiKey
+      in: header
+      name: X-Internal-Token
+      description: Shared internal service token used only between QubeSight services.
+  parameters:
+    CSRFToken:
+      name: X-CSRF-Token
+      in: header
+      required: false
+      description: 'Required for cookie-authenticated POST/PUT/PATCH/DELETE requests; value of the `qubesight_csrf` cookie.'
+      schema:
+        type: string
+  schemas:
+    Error:
+      type: object
+      properties:
+        status:
+          type: string
+          example: failed
+        error:
+          type: string
+          description: Machine-readable code or short message.
+        detail:
+          type: string
+          description: Human-readable explanation.
+        error_en:
+          type: string
+          description: >-
+            English text of `error` when the server has one (bilingual responses keep `error` / `detail` / `message` in
+            Turkish for existing clients and add the English text in the matching `*_en` field: `error_en`, `detail_en`,
+            `message_en`; lists such as `warnings` / `differences` get `warnings_en` / `differences_en` in the same order).
+            Omitted when there is no separate English text.
+        detail_en:
+          type: string
+          description: English text of `detail` (see `error_en`).
+    OK:
+      type: object
+      properties:
+        status:
+          type: string
+          example: ok
+  responses:
+    BadRequest:
+      description: The request is malformed or a value is out of range.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    SettingsBodyRejected:
+      description: |
+        The body was refused and the stored settings were NOT changed: it is not a JSON object (`[]`, a string or a number: "request body must be a
+        JSON object"), it contains none of the fields of this setting (`{}` or unrelated fields: "the request body contains no settings"), a required
+        field is missing, or a value is invalid. Bilingual: `error` (Turkish) and `error_en` (English).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            status: failed
+            error: istek gövdesi bir JSON nesnesi olmalı
+            error_en: request body must be a JSON object
+    Unauthorized:
+      description: No valid session or token.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: The caller's role or the licensed capabilities do not allow this request, or the CSRF token is missing.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: The resource does not exist.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: The request conflicts with the current state.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ServerError:
+      description: Unexpected server error.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

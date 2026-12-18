@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: BUSL-1.1
+// Copyright (c) FK Labs LLC. Licensed under the Business Source License 1.1; see LICENSE in the repository root.
+
+// archiveMove - English part. Archive move card (src/components/assurance/archive/ArchiveMoveCard.tsx): move the product-managed archive to the witness node or to the company S3.
+
+const archiveMove = {
+  archiveMove: {
+    title: 'Archive location',
+    positioning: 'Your company S3 (managed by your systems team) is the first choice for the archive. The product-managed archive (MinIO) is for all-in-one installs without such an S3, and you can move it to your company S3 later.',
+    positioningShort: 'Company S3 first; the product-managed archive is for installs without one.',
+    recoWitness: 'The archive is only on {node}: it cannot be read while that node is down. You can move the archive to the witness node.',
+    recoDismiss: 'Dismiss',
+    toWitness: 'Move the archive to the witness',
+    toS3: 'Move the archive to the company S3',
+    witnessBoth: 'The witness node will be both the witness and the archive.',
+    planBtn: 'Try (plan)',
+    startBtn: 'Start the move',
+    cutoverBtn: 'Start the cutover',
+    rollbackBtn: 'Roll back',
+    retireBtn: 'Remove the old store',
+    cancel: 'Cancel',
+    close: 'Close',
+    needCap: 'Needs the Enterprise "immutable_vault" capability (external S3 needs it today as well).',
+    f_endpoint: 'S3 address (host:port)',
+    f_bucket: 'Bucket (Object Lock on, versioning on)',
+    f_region: 'Region',
+    f_access: 'Access key',
+    f_secret: 'Secret key',
+    f_secure: 'HTTPS',
+    f_backups: 'Move the backups/ prefix too',
+    f_backupsHint: 'Backups are not archive-of-record. Without this they stay on the old store and are gone once it is removed.',
+    f_dir: 'Archive directory on the witness',
+    f_password: 'Your password (confirmation)',
+    f_confirmName: 'Type the cluster name to confirm',
+    planTitle: 'Plan',
+    planMoves: 'What moves',
+    planNot: 'What does not move',
+    planTime: 'Estimated time {min} min; the archive is unreadable for about {win} min (reports show live data and a notice).',
+    planBlocked: 'The plan has a blocking problem: fix it first.',
+    singleCopy: 'The archive is a single copy. If the disk is lost, days no longer in hot data are lost too: an offsite SFTP copy is recommended.',
+    state_planned: 'Planned', state_running: 'Copying', state_ready: 'Ready for cutover', state_window: 'Cutover window', state_switched: 'Switched', state_verifying: 'Verifying',
+    state_kept: 'Moved, old store kept', state_retired: 'Old store removed', state_rolled_back: 'Rolled back', state_failed: 'Failed',
+    startedBy: 'Started by {who}',
+    keepUntil: 'The old store is kept until {date}.',
+    retiredNote: 'The old store was removed on {date}.',
+    retiredNoteBy: 'The old store was removed on {date} by {who}.',
+    progress: '{done} of {total} · {rate}/s · about {eta} left',
+    retireWarn: 'This deletes the old store (its data directory) for good. The object lock protects the API, not the filesystem. It cannot be undone.',
+    reverseNote: 'After the switch a rollback returns to the old store only while the new one holds nothing written after the switch. Otherwise it is refused with an explanation: the old store is kept for 14 days and is not changed; you can keep running on the new store (nothing is lost), or, within the 14 days, ask your administrator to copy the objects written since the switch back by hand. A move in the opposite direction is not part of 2.0.140.',
+    witnessBothSentence: 'This node will be both the witness and the archive: it carries the cluster votes (Keeper, etcd, queue copy) and the immutable archive (locked MinIO store).',
+    placeArchive: 'Place the archive on this node',
+    retryBtn: 'Retry',
+    done: 'Done.',
+    capWitness: 'Moving to the witness needs the Enterprise cluster feature.',
+  },
+};
+
+export default archiveMove;

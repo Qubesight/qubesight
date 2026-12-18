@@ -1,0 +1,224 @@
+{
+  "defaults": {
+    "chars": 310,
+    "lines": 3
+  },
+  "files": {
+    "app/a/[token]/page.tsx": {
+      "chars": 614,
+      "lines": 9,
+      "titles": 0,
+      "placeholders": 0
+    },
+    "app/reports/page.tsx": {
+      "chars": 533,
+      "lines": 8,
+      "titles": 2,
+      "placeholders": 1
+    },
+    "components/DriftResolutionModal.tsx": {
+      "chars": 441,
+      "lines": 4,
+      "titles": 0,
+      "placeholders": 0
+    },
+    "components/assistant/AiChat.tsx": {
+      "chars": 319,
+      "lines": 4,
+      "titles": 0,
+      "placeholders": 1
+    },
+    "components/assurance/alerts/RulesTab.tsx": {
+      "chars": 0,
+      "lines": 0,
+      "titles": 0,
+      "placeholders": 1
+    },
+    "components/assurance/changes/ChangeReconciliation.tsx": {
+      "chars": 0,
+      "lines": 0,
+      "titles": 0,
+      "placeholders": 1
+    },
+    "components/assurance/continuity/ClusterMap.tsx": {
+      "chars": 357,
+      "lines": 3,
+      "titles": 0,
+      "placeholders": 0
+    },
+    "components/assurance/continuity/ClusterNodesPanel.tsx": {
+      "chars": 417,
+      "lines": 5,
+      "titles": 0,
+      "placeholders": 0
+    },
+    "components/assurance/groups/GroupsView.tsx": {
+      "chars": 346,
+      "lines": 3,
+      "titles": 0,
+      "placeholders": 0
+    },
+    "components/assurance/identity/UsersTab.tsx": {
+      "chars": 352,
+      "lines": 3,
+      "titles": 0,
+      "placeholders": 0
+    },
+    "components/assurance/sensitive/AIReviewTab.tsx": {
+      "chars": 624,
+      "lines": 5,
+      "titles": 2,
+      "placeholders": 2
+    },
+    "components/assurance/sensitive/FindingsTab.tsx": {
+      "chars": 113,
+      "lines": 2,
+      "titles": 1,
+      "placeholders": 0
+    },
+    "components/dashboards/mindmap/SessionTimeline.tsx": {
+      "chars": 48,
+      "lines": 1,
+      "titles": 1,
+      "placeholders": 0
+    },
+    "components/guardium/NoiseView.tsx": {
+      "chars": 1060,
+      "lines": 9,
+      "titles": 0,
+      "placeholders": 0
+    },
+    "components/guardium/PoliciesView.tsx": {
+      "chars": 517,
+      "lines": 10,
+      "titles": 0,
+      "placeholders": 0
+    },
+    "components/health/GuardiumBestPractices.tsx": {
+      "chars": 352,
+      "lines": 2,
+      "titles": 0,
+      "placeholders": 0
+    },
+    "components/orchestration/flows/CfgEditors.tsx": {
+      "chars": 405,
+      "lines": 4,
+      "titles": 0,
+      "placeholders": 1
+    },
+    "components/orchestration/flows/FlowSettings.tsx": {
+      "chars": 504,
+      "lines": 6,
+      "titles": 0,
+      "placeholders": 0
+    },
+    "components/pipeline/IngestPoliciesView.tsx": {
+      "chars": 124,
+      "lines": 2,
+      "titles": 0,
+      "placeholders": 2
+    },
+    "components/pipeline/ParseRuleWizard.tsx": {
+      "chars": 899,
+      "lines": 12,
+      "titles": 1,
+      "placeholders": 1
+    },
+    "components/reports/AssistantAsk.tsx": {
+      "chars": 212,
+      "lines": 3,
+      "titles": 0,
+      "placeholders": 1
+    },
+    "components/reports/InlineCreateReport.tsx": {
+      "chars": 89,
+      "lines": 1,
+      "titles": 0,
+      "placeholders": 1
+    },
+    "components/reports/ReportDeliveries.tsx": {
+      "chars": 191,
+      "lines": 3,
+      "titles": 1,
+      "placeholders": 1
+    },
+    "components/reports/data-table/ReportDataTable.tsx": {
+      "chars": 321,
+      "lines": 4,
+      "titles": 0,
+      "placeholders": 0
+    },
+    "components/settings/AutoUpdatePanel.tsx": {
+      "chars": 254,
+      "lines": 4,
+      "titles": 0,
+      "placeholders": 0
+    },
+    "components/settings/BenchmarkView.tsx": {
+      "chars": 1188,
+      "lines": 11,
+      "titles": 1,
+      "placeholders": 0
+    },
+    "components/settings/LicenseView.tsx": {
+      "chars": 94,
+      "lines": 1,
+      "titles": 0,
+      "placeholders": 1
+    },
+    "components/settings/PatchManagementView.tsx": {
+      "chars": 795,
+      "lines": 9,
+      "titles": 0,
+      "placeholders": 0
+    },
+    "components/streams/CloudWatchLogsView.tsx": {
+      "chars": 0,
+      "lines": 0,
+      "titles": 0,
+      "placeholders": 1
+    },
+    "components/streams/EventHubView.tsx": {
+      "chars": 0,
+      "lines": 0,
+      "titles": 0,
+      "placeholders": 1
+    },
+    "components/streams/KinesisView.tsx": {
+      "chars": 0,
+      "lines": 0,
+      "titles": 0,
+      "placeholders": 1
+    },
+    "components/threats/LLMProvidersPanel.tsx": {
+      "chars": 223,
+      "lines": 4,
+      "titles": 0,
+      "placeholders": 0
+    }
+  },
+  "keys": [
+    "EN assurance.continuity.map.edge.note",
+    "EN dashSec.cat.data_leak.note",
+    "EN dashSec.cat.dos.note",
+    "EN dashSec.cat.priv_esc.note",
+    "EN dashSec.cat.sqli_data.note",
+    "EN dashSec.cat.sqli_probing.note",
+    "EN guiPort.step1",
+    "EN guiPort.step2",
+    "EN guiPort.step3",
+    "EN guiPort.step4",
+    "EN noise.pf.note",
+    "EN streamRemoved.note",
+    "TR actionLink.step2",
+    "TR dashSec.cat.data_leak.note",
+    "TR dashSec.cat.dos.note",
+    "TR dashSec.cat.priv_esc.note",
+    "TR dashSec.cat.sqli_probing.note",
+    "TR guiPort.step1",
+    "TR guiPort.step2",
+    "TR guiPort.step4",
+    "TR noise.pf.note",
+    "TR streamRemoved.note"
+  ]
+}

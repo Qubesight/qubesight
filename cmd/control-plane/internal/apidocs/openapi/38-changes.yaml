@@ -1,0 +1,483 @@
+tags:
+  - name: Change reconciliation
+    description: |
+      Matches database changes to the customer's approved change tickets (Enterprise, capability `change_reconciliation`; 501 in
+      Community). Ticket sources: ServiceNow (Table API, `change_request`), Jira Cloud (`/rest/api/3/search/jql`) and Data Center
+      (`/rest/api/2/search`), any REST JSON endpoint (field map) and CSV upload. Secrets are stored encrypted and never returned.
+
+      Matching (every 2 minutes, one node of the cluster): change events (default DDL + DCL, SQL requests only) are read after a
+      (received_at, log_id) cursor and classified:
+      1. a ticket number in the SQL text, a SQL comment, the session context (`additional_info`) or the program name → `matched`
+         (method `reference`; outside the planned window the score drops to 0.85); a referenced ticket that is not approved → `unapproved`;
+      2. otherwise approved tickets whose planned window (± tolerance) covers the event are scored: 0.5 for the window plus the
+         event's object (+0.25), database (+0.1), server (+0.1), user (+0.05) and verb (+0.05) appearing in the ticket text. Score ≥
+         `auto_threshold` → `matched`, ≥ `candidate_threshold` → `candidate` (needs review), else `unapproved`.
+      Up to five candidates with reasons are kept. When tickets change, open events (`unapproved`, `candidate`) that no person has
+      decided are re-evaluated. People confirm a ticket, reject (→ unapproved) or accept an unapproved change with a reason; their
+      decision is never overwritten. The built-in alert rule `change-unapproved` raises one alert per user and server for new
+      unapproved changes.
+paths:
+  /api/v1/changes/sources:
+    get:
+      tags: [Change reconciliation]
+      operationId: changeListSources
+      summary: List ticket sources (admin)
+      description: Sources without secrets (`has_secret`), with sync status and ticket counts. Roles admin.
+      responses:
+        '200':
+          description: Sources.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sources:
+                    type: array
+                    items: {$ref: '#/components/schemas/TicketSource'}
+                  kinds:
+                    type: array
+                    items: {type: string}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Change reconciliation]
+      operationId: changeCreateSource
+      summary: Add a ticket source (admin)
+      description: |
+        Validates the source (address, JQL, field map, authentication) and stores it; the first sync runs on the next cycle (or
+        `…/sync`). Side effects: `ticket_source_created` self-audit record (no secret).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TicketSourceInput'}
+      responses:
+        '201':
+          description: Saved source.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TicketSource'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/changes/sources/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: integer}
+    put:
+      tags: [Change reconciliation]
+      operationId: changeUpdateSource
+      summary: Update a ticket source (admin)
+      description: |
+        Same body as create. An empty `secret` keeps the stored one only while the kind and base URL are unchanged (a secret is never
+        sent to a new address). Side effects: `ticket_source_updated` self-audit record.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TicketSourceInput'}
+      responses:
+        '200':
+          description: Saved source.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TicketSource'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Change reconciliation]
+      operationId: changeDeleteSource
+      summary: Delete a ticket source and its tickets (admin)
+      description: Matches that pointed to its tickets keep their status but lose the ticket link. Side effects `ticket_source_deleted`.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/changes/sources/test:
+    post:
+      tags: [Change reconciliation]
+      operationId: changeTestSource
+      summary: Test a source configuration (admin)
+      description: |
+        Reads the last 7 days with the given (possibly unsaved) configuration without storing anything and returns the count,
+        approved count and up to five sample tickets. With `id`, an empty secret is taken from the stored source. Side effects:
+        `ticket_source_tested` self-audit record.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TicketSourceInput'}
+      responses:
+        '200':
+          description: Result (`ok` false with `error` when the source failed).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  ms: {type: integer}
+                  count: {type: integer}
+                  approved: {type: integer}
+                  sample:
+                    type: array
+                    items: {type: object}
+                  error: {type: string}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/changes/sources/{id}/sync:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: integer}
+    post:
+      tags: [Change reconciliation]
+      operationId: changeSyncSource
+      summary: Sync a source now (admin)
+      description: Reads tickets changed since the last sync (5 minutes overlap) and re-evaluates open events in the background. 502 when the source refused. Side effects `ticket_source_synced`.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Synced.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  tickets: {type: integer}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          description: The source could not be read.
+  /api/v1/changes/sources/{id}/upload:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: integer}
+    post:
+      tags: [Change reconciliation]
+      operationId: changeUploadCSV
+      summary: Upload tickets to a CSV source (admin)
+      description: |
+        Request body is the CSV text (comma or semicolon separated, header row, at most 20 MiB / 50,000 tickets). Columns are mapped by
+        the source's `field_map`. Existing tickets with the same number are updated. Side effects `ticket_source_uploaded`.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          text/csv:
+            schema: {type: string}
+      responses:
+        '200':
+          description: Stored.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  tickets: {type: integer}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/changes/tickets:
+    get:
+      tags: [Change reconciliation]
+      operationId: changeListTickets
+      summary: Synced change tickets
+      description: Up to 200 tickets, newest planned window first, with the number of matched events. Roles admin, analyst, dba, auditor.
+      parameters:
+        - name: q
+          in: query
+          schema: {type: string}
+        - name: approved
+          in: query
+          schema: {type: string, enum: ['1']}
+      responses:
+        '200':
+          description: Tickets.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tickets:
+                    type: array
+                    items: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/changes/matches:
+    get:
+      tags: [Change reconciliation]
+      operationId: changeListMatches
+      summary: Database changes and their ticket match
+      description: |
+        Change events in a time range (default last 30 days) with status, matched ticket, score, reasons and candidates, plus counts
+        per status (ignoring the status filter), the settings and the last run. Roles admin, analyst, dba, auditor.
+      parameters:
+        - {name: status, in: query, schema: {type: string}, description: 'Comma-separated: matched, candidate, unapproved, confirmed, rejected, accepted.'}
+        - {name: from, in: query, schema: {type: string, format: date-time}}
+        - {name: to, in: query, schema: {type: string, format: date-time}}
+        - {name: user, in: query, schema: {type: string}}
+        - {name: q, in: query, schema: {type: string}, description: 'Text in SQL, objects, ticket number, server or database.'}
+        - {name: limit, in: query, schema: {type: integer, maximum: 500, default: 100}}
+        - {name: offset, in: query, schema: {type: integer}}
+      responses:
+        '200':
+          description: Matches.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/ChangeMatch'}
+                  total: {type: integer}
+                  counts: {type: object, additionalProperties: {type: integer}}
+                  settings: {$ref: '#/components/schemas/ChangeSettings'}
+                  sources: {type: integer}
+                  last_run_at: {type: string, format: date-time}
+                  last_error: {type: string}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/changes/matches/{log_id}/decision:
+    parameters:
+      - name: log_id
+        in: path
+        required: true
+        schema: {type: string}
+    post:
+      tags: [Change reconciliation]
+      operationId: changeDecide
+      summary: Confirm, reject or accept a change (admin, analyst, dba)
+      description: |
+        `confirm` links the event to `ticket_id` (status `confirmed`); `reject` marks it unapproved (`rejected`); `accept` keeps it
+        unapproved but accepted with a mandatory `note`; `reset` removes the person's decision and lets automatic matching run again.
+        Side effects: `change_match_decided` self-audit record.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: {type: string, enum: [confirm, reject, accept, reset]}
+                ticket_id: {type: integer}
+                note: {type: string, maxLength: 1000}
+      responses:
+        '200':
+          description: Decided.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/changes/settings:
+    get:
+      tags: [Change reconciliation]
+      operationId: changeGetSettings
+      summary: Matching settings
+      description: Roles admin, analyst, dba, auditor.
+      responses:
+        '200':
+          description: Settings.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ChangeSettings'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags: [Change reconciliation]
+      operationId: changePutSettings
+      summary: Change matching settings (admin)
+      description: Saving re-evaluates open events on the next cycle. Side effects `change_settings_changed` self-audit record.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ChangeSettings'}
+      responses:
+        '200':
+          description: Saved settings.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ChangeSettings'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+components:
+  schemas:
+    TicketSourceConfig:
+      type: object
+      properties:
+        base_url: {type: string}
+        auth_mode: {type: string, enum: [basic, bearer, header, none]}
+        username: {type: string, description: 'Basic auth user (Jira Cloud: the account e-mail).'}
+        header_name: {type: string}
+        ca_pem: {type: string}
+        table: {type: string, description: 'ServiceNow table (default change_request).'}
+        query: {type: string, description: 'ServiceNow extra encoded query.'}
+        jql: {type: string}
+        deployment: {type: string, enum: [cloud, datacenter]}
+        start_field: {type: string, description: 'Jira field id of the planned start (e.g. customfield_10015); default created.'}
+        end_field: {type: string, description: 'Jira field id of the planned end; default resolution date or start + 14 days.'}
+        items_path: {type: string}
+        field_map:
+          type: object
+          additionalProperties: {type: string}
+          description: 'REST / CSV: key, title, description, state, approved, start, end, targets, url, updated, requester, assignee.'
+        approved_values:
+          type: array
+          items: {type: string}
+        initial_days: {type: integer, description: 'First sync reads this many days back (default 90).'}
+    TicketSource:
+      type: object
+      properties:
+        id: {type: integer}
+        name: {type: string}
+        kind: {type: string, enum: [servicenow, jira, rest, csv]}
+        enabled: {type: boolean}
+        config: {$ref: '#/components/schemas/TicketSourceConfig'}
+        has_secret: {type: boolean}
+        sync_minutes: {type: integer}
+        sync_cursor: {type: string, format: date-time}
+        last_sync_at: {type: string, format: date-time}
+        last_sync_ok: {type: boolean}
+        last_sync_error: {type: string}
+        last_sync_count: {type: integer}
+        tickets: {type: integer}
+        approved: {type: integer}
+        updated_at: {type: string, format: date-time}
+        updated_by: {type: string}
+    TicketSourceInput:
+      type: object
+      required: [name, kind]
+      properties:
+        id: {type: integer, description: 'test only: reuse the stored secret of this source.'}
+        name: {type: string, maxLength: 80}
+        kind: {type: string, enum: [servicenow, jira, rest, csv]}
+        enabled: {type: boolean}
+        config: {$ref: '#/components/schemas/TicketSourceConfig'}
+        secret: {type: string, writeOnly: true, description: 'Password / API token / bearer token / header value. Empty keeps the stored one.'}
+        sync_minutes: {type: integer, minimum: 5, maximum: 1440, default: 15}
+    ChangeSettings:
+      type: object
+      properties:
+        enabled: {type: boolean}
+        classes:
+          type: array
+          items: {type: string, enum: [DDL, DCL, DML, EXEC, PROC, ADMIN]}
+        grace_before_minutes: {type: integer}
+        grace_after_minutes: {type: integer}
+        auto_threshold: {type: number}
+        candidate_threshold: {type: number}
+        exclude_users:
+          type: array
+          items: {type: string}
+        max_age_days: {type: integer}
+    ChangeMatch:
+      type: object
+      properties:
+        log_id: {type: string}
+        event_time: {type: string, format: date-time}
+        db_user: {type: string}
+        server: {type: string}
+        db_name: {type: string}
+        objects: {type: string}
+        verb: {type: string}
+        cls: {type: string}
+        client: {type: string}
+        program: {type: string}
+        sql: {type: string}
+        ticket_id: {type: integer}
+        ticket_key: {type: string}
+        ticket_url: {type: string}
+        ticket_title: {type: string}
+        score: {type: number}
+        method: {type: string, enum: [reference, window, manual, none]}
+        reasons:
+          type: array
+          items: {type: string}
+        candidates:
+          type: array
+          items:
+            type: object
+            properties:
+              ticket_id: {type: integer}
+              key: {type: string}
+              title: {type: string}
+              url: {type: string}
+              score: {type: number}
+              reasons:
+                type: array
+                items: {type: string}
+        status: {type: string, enum: [matched, candidate, unapproved, confirmed, rejected, accepted]}
+        decided_by: {type: string}
+        decided_at: {type: string, format: date-time}
+        note: {type: string}

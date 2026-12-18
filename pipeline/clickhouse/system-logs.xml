@@ -1,0 +1,14 @@
+<clickhouse>
+    <!-- ClickHouse's own system logs grow without TTL by default and, under ingest load, become much larger than the real data: on a real lab server in 7 weeks
+         trace_log 265 million rows, asynchronous_metric_log 1 billion rows, 17.6 GiB in total (the audit data itself ~ 1 GiB). Expired rows are deleted; if this file
+         is missing/not configured, disk and background merge CPU keep rising. On an existing server the tables are recreated, the old ones remain as *_0 (can be deleted). -->
+    <query_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_log>
+    <query_thread_log><ttl>event_date + INTERVAL 3 DAY DELETE</ttl></query_thread_log>
+    <query_views_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_views_log>
+    <part_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></part_log>
+    <metric_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></metric_log>
+    <asynchronous_metric_log><ttl>event_date + INTERVAL 3 DAY DELETE</ttl></asynchronous_metric_log>
+    <trace_log><ttl>event_date + INTERVAL 3 DAY DELETE</ttl></trace_log>
+    <processors_profile_log><ttl>event_date + INTERVAL 3 DAY DELETE</ttl></processors_profile_log>
+    <text_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></text_log>
+</clickhouse>

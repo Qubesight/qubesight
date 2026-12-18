@@ -1,0 +1,22 @@
+<clickhouse>
+    <profiles>
+        <default>
+            <!-- Settings DEFAULTS stay what the product was built and tested with (ClickHouse 24.3), on every server version (2.0.141, ClickHouse 26.8).
+                 Without this 26.x changes the meaning of the defaults: insert deduplication is switched on and the application's insert_deduplicate=0
+                 (the pipeline relies on it: two identical audit events in one block are both real events) is ignored, async_insert becomes the default,
+                 date/time parsing becomes lenient, Parquet export types change, and S3 server credentials stop working for s3()/BACKUP.
+                 The setting exists on 24.3 and is a no-op there. Raise it only together with a reviewed change of every setting listed in
+                 docs/plans/VENDOR_IMAGES_2_0_141.md (ClickHouse section). -->
+            <compatibility>24.3</compatibility>
+            <!-- "Let it slow down but continue": aggregation/sorting spills to
+                 disk (external) instead of memory after this threshold. The threshold is kept below the query ceiling (max_memory_usage). -->
+            <max_bytes_before_external_group_by>1073741824</max_bytes_before_external_group_by>
+            <max_bytes_before_external_sort>1073741824</max_bytes_before_external_sort>
+            <join_algorithm>auto,grace_hash</join_algorithm>
+            <!-- Single query and total user ceiling: a single heavy query cannot choke the machine. These are for manually connected clients:
+                 QubeSight replaces these numbers with values proportioned to the server's real ceiling on every query (chmem). -->
+            <max_memory_usage>6442450944</max_memory_usage>
+            <max_memory_usage_for_user>12884901888</max_memory_usage_for_user>
+        </default>
+    </profiles>
+</clickhouse>

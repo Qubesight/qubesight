@@ -1,0 +1,16 @@
+QubeSight keepalived image (virtual IP for the log inputs) - third-party notices
+
+This image contains the Alpine Linux base and the Alpine packages keepalived (GPL-2.0-only) and netcat-openbsd (BSD-3-Clause), all
+unmodified, and the QubeSight start script (/usr/local/bin/qs-keepalived, Business Source License 1.1, FK Labs LLC).
+
+- keepalived/: GPL-2.0 text (COPYING), the authors file of the package, and where the source comes from.
+- netcat-openbsd/: the BSD-3-Clause licence and copyright notice of OpenBSD netcat.
+- The Alpine base packages keep their licence metadata in the apk database (`apk info -a <package>`); the exact package set is in
+  /usr/share/doc/qubesight-image/os-packages.txt.
+
+Written offer for GPL/LGPL components (keepalived, BusyBox, apk-tools and any other GPL or LGPL package in this image; all
+unmodified): for at least three years after we last distribute this image, FK Labs LLC will give any third party, for a charge no more
+than the cost of physically performing source distribution, a complete machine-readable copy of the corresponding source code of
+those components, on request to support@fklabs.co (subject "Source code request", stating the image name and version). FK Labs
+fulfils a request by obtaining the source at exactly the versions in os-packages.txt from the Alpine Linux aports repository and
+package archive and sending it.

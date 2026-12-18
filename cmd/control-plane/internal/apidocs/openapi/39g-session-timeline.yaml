@@ -1,0 +1,289 @@
+tags:
+  - name: Session timeline
+    description: |
+      One database session as a story (2.0.139, docs/SESSION_TIMELINE.md): connect, statements in execution order with the gap to the
+      previous event, errors, identity switches (SET ROLE, EXECUTE AS …) and disconnect, with counts, duration, client / program / user /
+      server and the sensitive objects it touched. Long sessions are folded into at most 24 phases (cut at long pauses); events are read
+      page by page (at most 500). A session is keyed by (server_ip, session_id) inside a bounded window; a reused id is cut at its
+      connect/disconnect records; without a session id the session is derived from user + client (+ program) activity without a pause
+      longer than 30 minutes. Every query is bounded by the event time (partition and primary-key pruning) and the session key (session id
+      skip index). Statements are shown as recorded with only detected sensitive values masked (valid Turkish ID numbers, e-mail
+      addresses); rows masked at ingest are marked.
+paths:
+  /api/v1/analysis/session-timeline:
+    get:
+      tags: [Session timeline]
+      operationId: getSessionTimeline
+      summary: Timeline of one database session (summary, phases and a page of events)
+      description: |
+        Read-only. With `at` the session that contains that moment is resolved (search window `at` ± 24 h) and the answer's `key` holds the
+        resolved key and bounds; later pages send that key back with `include=events` and a cursor (`after` / `before`) or a phase start
+        (`start`). With `from` + `to` (at most 7 days) the bounds are used as given.
+
+        Side effects: a call that includes the summary writes a `session_timeline_view` self-audit record (key, bounds, event count; no
+        SQL). Roles: admin, analyst, dba, auditor. Capability: `analytics`.
+      parameters: &stlParams
+        - name: at
+          in: query
+          required: false
+          description: Anchor time (RFC 3339, ms). Required unless from and to are given.
+          schema: {type: string}
+        - name: session
+          in: query
+          required: false
+          description: Session id. Present but empty (or absent) means "no session id" and needs user and client.
+          schema: {type: string, maxLength: 256}
+        - name: server
+          in: query
+          required: false
+          description: Server IP of the session; resolved from the event nearest to `at` when missing.
+          schema: {type: string, maxLength: 256}
+        - name: user
+          in: query
+          required: false
+          description: Login user (required without a session id).
+          schema: {type: string, maxLength: 256}
+        - name: client
+          in: query
+          required: false
+          description: Client IP (required without a session id).
+          schema: {type: string, maxLength: 256}
+        - name: program
+          in: query
+          required: false
+          description: Client program (narrows a session without a session id).
+          schema: {type: string, maxLength: 256}
+        - name: split_user
+          in: query
+          required: false
+          description: Login user a reused session id was narrowed to (echo of `key.split_user`).
+          schema: {type: string, maxLength: 256}
+        - name: prev_disc_at
+          in: query
+          required: false
+          description: >-
+            Echo of `key.prev_disc_at`. A reused session id (SQL Server SPID) can end the previous session in the same millisecond this
+            session connects; that one SESSION_DISCONNECT row (at this instant) belongs to the previous session and is left out.
+          schema: {type: string}
+        - name: next_conn_at
+          in: query
+          required: false
+          description: Echo of `key.next_conn_at`; the next session's SESSION_CONNECT row in the millisecond this session disconnects is left out.
+          schema: {type: string}
+        - name: from
+          in: query
+          required: false
+          description: Session start bound (RFC 3339); with `to`, at most 7 days.
+          schema: {type: string}
+        - name: to
+          in: query
+          required: false
+          description: Session end bound (RFC 3339).
+          schema: {type: string}
+      responses:
+        '200':
+          description: The resolved key, summary, phases and one page of events.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  key:
+                    type: object
+                    properties:
+                      session: {type: string}
+                      server: {type: string}
+                      split_user: {type: string}
+                      prev_disc_at: {type: string, format: date-time, description: Only on a reused id whose previous session ended in this session's first millisecond.}
+                      next_conn_at: {type: string, format: date-time, description: Only on a reused id whose next session starts in this session's last millisecond.}
+                      user: {type: string}
+                      client: {type: string}
+                      program: {type: string}
+                      from: {type: string, format: date-time}
+                      to: {type: string, format: date-time}
+                      keyed_by: {type: string, enum: [session, derived]}
+                  summary:
+                    type: object
+                    description: Only with include=summary,events.
+                    properties:
+                      start: {type: string, format: date-time}
+                      end: {type: string, format: date-time}
+                      duration_ms: {type: integer}
+                      approx_start: {type: boolean, description: No connect record (start = first event).}
+                      approx_end: {type: boolean, description: No disconnect record (end = last event).}
+                      total: {type: integer}
+                      statements: {type: integer}
+                      errors: {type: integer}
+                      failed_logins: {type: integer}
+                      violations: {type: integer}
+                      switches: {type: integer}
+                      sensitive: {type: integer}
+                      by_class:
+                        type: object
+                        additionalProperties: {type: integer}
+                      users: {type: array, items: {type: string}}
+                      effective_users: {type: array, items: {type: string}}
+                      clients: {type: array, items: {type: string}}
+                      client_hosts: {type: array, items: {type: string}}
+                      programs: {type: array, items: {type: string}}
+                      databases: {type: array, items: {type: string}}
+                      servers: {type: array, items: {type: string}}
+                      max_gap_ms: {type: integer}
+                      long_pause_ms: {type: integer, description: Pause length that cuts phases.}
+                      reused: {type: boolean}
+                      alternatives:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            server: {type: string}
+                            events: {type: integer}
+                  phases:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        index: {type: integer}
+                        from: {type: string, format: date-time}
+                        to: {type: string, format: date-time}
+                        duration_ms: {type: integer}
+                        gap_before_ms: {type: integer}
+                        count: {type: integer}
+                        by_class:
+                          type: object
+                          additionalProperties: {type: integer}
+                        errors: {type: integer}
+                        switches: {type: integer}
+                        sensitive: {type: integer}
+                        recon: {type: integer}
+                        violations: {type: integer}
+                        kind: {type: string, enum: [connect, recon, read, change, schema, privilege, exec, session]}
+                        flags: {type: array, items: {type: string, enum: [errors, sensitive, privilege, schema, violations, burst]}}
+                        top_verbs: {type: array, items: {type: string}}
+                        top_objects: {type: array, items: {type: string}}
+                  folded: {type: boolean, description: More than 500 events; the list shows one phase at a time.}
+                  events:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string}
+                        cursor: {type: string}
+                        time: {type: string, format: date-time}
+                        gap_ms: {type: integer, description: Milliseconds since the previous event; -1 for the first event of the session.}
+                        kind: {type: string, enum: [connect, login_failed, statement, error, violation, switch, disconnect]}
+                        request_type: {type: string}
+                        class: {type: string}
+                        verb: {type: string}
+                        objects: {type: string}
+                        sensitive: {type: boolean}
+                        sql: {type: string, description: At most 4000 characters; detected sensitive values masked.}
+                        ok: {type: boolean}
+                        error: {type: string}
+                        user: {type: string}
+                        effective_user: {type: string}
+                        client: {type: string}
+                        client_host: {type: string}
+                        program: {type: string}
+                        server: {type: string}
+                        database: {type: string}
+                        rows: {type: string}
+                        response_ms: {type: string}
+                        switch: {type: boolean}
+                        masked_at_ingest: {type: boolean}
+                        risk: {type: integer}
+                        rule: {type: string}
+                        session_id: {type: string}
+                  page:
+                    type: object
+                    properties:
+                      has_older: {type: boolean}
+                      has_newer: {type: boolean}
+                      older: {type: string, description: Cursor for `before`.}
+                      newer: {type: string, description: Cursor for `after`.}
+                  sensitive_objects:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        db: {type: string}
+                        object: {type: string}
+                        level: {type: string}
+                        labels: {type: array, items: {type: string}}
+                  masking: {type: object}
+                  notes:
+                    type: array
+                    items: {type: object, properties: {tr: {type: string}, en: {type: string}}}
+                  display_zone: {type: string}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '502':
+          description: ClickHouse could not be read.
+        '503':
+          description: ClickHouse is not configured.
+    parameters:
+      - name: include
+        in: query
+        required: false
+        description: '`summary,events` (default) or `events` (a page only: no aggregates, no audit record).'
+        schema: {type: string, enum: ['summary,events', events]}
+      - name: after
+        in: query
+        required: false
+        description: Cursor of the last row of the previous page (newer rows).
+        schema: {type: string}
+      - name: before
+        in: query
+        required: false
+        description: Cursor of the first row of the previous page (older rows).
+        schema: {type: string}
+      - name: start
+        in: query
+        required: false
+        description: First page starts at this time (a phase start), RFC 3339.
+        schema: {type: string}
+      - name: around
+        in: query
+        required: false
+        description: '`1`: the first page is centred on `at` (half older, half newer).'
+        schema: {type: string, enum: ['1']}
+      - name: limit
+        in: query
+        required: false
+        schema: {type: integer, minimum: 1, maximum: 500, default: 200}
+  /api/v1/analysis/session-timeline/export:
+    get:
+      tags: [Session timeline]
+      operationId: exportSessionTimeline
+      summary: Export one session (or one phase) as CSV
+      description: |
+        The rows of the timeline in the same order and with the same masking (UTF-8 with BOM, formula-safe cells), at most 100,000 rows; a
+        larger session answers 413 (export one phase with its `from` / `to`). Columns: seq, time_utc, gap_ms, kind, request_type, class,
+        verb, objects, sensitive, rows, response_ms, ok, error, login_user, effective_user, identity_switch, client_ip, client_host,
+        program, server_ip, database, session_id, masked_at_ingest, sql.
+
+        Side effects: writes a `session_timeline_export` self-audit record (key, bounds, row count). Roles: admin, or analyst / dba /
+        auditor with the `reports:export` permission. Capability: `analytics`.
+      parameters: *stlParams
+      responses:
+        '200':
+          description: CSV file.
+          content:
+            text/csv:
+              schema: {type: string}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          description: The session has more than 100,000 events.
+        '502':
+          description: ClickHouse could not be read.
+        '503':
+          description: ClickHouse is not configured.

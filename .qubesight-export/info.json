@@ -1,0 +1,11 @@
+{
+  "publishable": true,
+  "mode": "release",
+  "files": 3394,
+  "bytes": 41192982,
+  "tree_sha256": "3f4631f63a2af1ab2b2336525cfc2901f86f790b148610b9245beca8f3f7ad6d",
+  "allowlist_sha256": "6809faa28ff765bbdef7a12d18947a3df8dc6c06555f05fbc618b50db60ae258",
+  "overlay_files": 4,
+  "dropped_ee_files": 195,
+  "ee_pending_remaining": 0
+}

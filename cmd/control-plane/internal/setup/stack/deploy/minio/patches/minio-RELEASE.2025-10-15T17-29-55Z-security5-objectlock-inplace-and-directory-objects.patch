@@ -1,0 +1,63 @@
+QubeSight MinIO patch 5 of the security patches: Object Lock on in-place overwrites and on directory objects (SILO SN-2026-016 variants and the directory part of the 20261109 DeleteObjects fix).
+Applies on top of patches 1 to 4 on tag RELEASE.2025-10-15T17-29-55Z.
+
+Origin: OWN change, written after reproducing the problems on our qs2 build (see docs/plans/VENDOR_IMAGES_2_0_141.md section 4.8). The behaviour is described by the ledger
+https://silo.pgsty.com/about/security-advisories/ (SN-2026-016: "overwrite an existing version protected by COMPLIANCE or GOVERNANCE retention or LegalHold ... directory objects";
+Server 20261109: "directory null-version bulk deletes"); no text of the fork was used.
+Reproduced on qs2 (127.0.0.1, throw-away data, root credentials or a user with only s3:PutObject):
+ a) PutObject ?versionId=<version under GOVERNANCE retention> by a user holding only s3:PutObject overwrote the locked version in place (COMPLIANCE was already refused);
+ b) PutObject of a key ending in "/" (a directory object, always the null version) over a locked one replaced it in place: COMPLIANCE retention extended to 399 days was reset
+    to the bucket default (4 days) and the legal hold was cleared;
+ c) DeleteObjects of such a key (with or without VersionId) physically removed the locked directory object (COMPLIANCE) because the lock check ran before the key was mapped to the null version.
+Fix: checkPutObjectLockAllowed looks up the null version for a directory key and refuses while ANY retention (COMPLIANCE or GOVERNANCE) or a legal hold is in force on the version a
+request overwrites; DeleteMultipleObjectsHandler maps a directory key to the null version before the lock check (as delOpts does for the single DeleteObject).
+New versions (a plain PutObject) are not overwrites and stay allowed. The product writes no directory keys and no caller supplied version ids.
+diff --git a/cmd/bucket-handlers.go b/cmd/bucket-handlers.go
+index d3c04df..b3a7275 100644
+--- a/cmd/bucket-handlers.go
++++ b/cmd/bucket-handlers.go
+@@ -542,6 +542,13 @@ func (api objectAPIHandlers) DeleteMultipleObjectsHandler(w http.ResponseWriter,
+ 			}
+ 		}
+ 
++		// A directory object is always deleted as its null version (see
++		// delOpts). On a bucket with Object Lock the retention and legal hold
++		// checks below must see that version, not an empty version id.
++		if hasLockEnabled && isDirObject(object.ObjectName) && object.VersionID == "" {
++			object.VersionID = nullVersionID
++		}
++
+ 		opts := ObjectOptions{
+ 			VersionID:        object.VersionID,
+ 			Versioned:        vc.PrefixEnabled(object.ObjectName),
+diff --git a/cmd/bucket-object-lock.go b/cmd/bucket-object-lock.go
+index d0ad851..909d156 100644
+--- a/cmd/bucket-object-lock.go
++++ b/cmd/bucket-object-lock.go
+@@ -271,6 +271,13 @@ func checkPutObjectLockAllowed(ctx context.Context, rq *http.Request, bucket, ob
+ 
+ 	replica := rq.Header.Get(xhttp.AmzBucketReplicationStatus) == replication.Replica.String()
+ 
++	// A directory object (key ends in "/") is always written as its null
++	// version (see putOpts), so the version it would overwrite is the null
++	// version even though the request names none.
++	if opts.VersionID == "" && isDirObject(object) {
++		opts.VersionID = nullVersionID
++	}
++
+ 	if opts.VersionID != "" && !replica {
+ 		if objInfo, err := getObjectInfoFn(ctx, bucket, object, opts); err == nil {
+ 			r := objectlock.GetObjectRetentionMeta(objInfo.UserDefined)
+@@ -279,7 +286,11 @@ func checkPutObjectLockAllowed(ctx context.Context, rq *http.Request, bucket, ob
+ 				internalLogIf(ctx, err, logger.WarningKind)
+ 				return mode, retainDate, legalHold, ErrObjectLocked
+ 			}
+-			if r.Mode == objectlock.RetCompliance && r.RetainUntilDate.After(t) {
++			// An existing version addressed by the request (a caller supplied
++			// versionId, or the null version of a directory object) is
++			// overwritten in place: refuse while any retention (COMPLIANCE or
++			// GOVERNANCE) is in force. A new version is never an overwrite.
++			if r.Mode.Valid() && r.RetainUntilDate.After(t) {
+ 				return mode, retainDate, legalHold, ErrObjectLocked
+ 			}
+ 			mode = r.Mode

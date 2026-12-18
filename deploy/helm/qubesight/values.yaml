@@ -1,0 +1,158 @@
+# Default values for Qubesight Helm Chart.
+# This is a YAML-formatted file.
+# Declare variables to be passed into your templates.
+
+global:
+  edition: enterprise
+  imageRegistry: ""
+  imagePullSecrets: []
+  storageClass: ""
+
+controlPlane:
+  replicaCount: 1
+  image:
+    repository: qubesight/control-plane
+    tag: "2.0.141"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 8080
+  resources:
+    requests:
+      cpu: "500m"
+      memory: "1Gi"
+    limits:
+      cpu: "2"
+      memory: "4Gi"
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+worker:
+  replicaCount: 1
+  image:
+    repository: qubesight/worker
+    tag: "2.0.141"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 8088
+  scratch:
+    size: "50Gi"
+    storageClass: ""
+    emptyDir: false
+  resources:
+    requests:
+      cpu: "500m"
+      memory: "1Gi"
+    limits:
+      cpu: "4"
+      memory: "8Gi"
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+ui:
+  replicaCount: 1
+  image:
+    repository: qubesight/ui
+    tag: "2.0.141"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 3000
+  resources:
+    requests:
+      cpu: "200m"
+      memory: "512Mi"
+    limits:
+      cpu: "1"
+      memory: "2Gi"
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+metadataDb:
+  enabled: true
+  image:
+    # 2.0.141: the PostgreSQL image of deploy/images.lock with the findings of the vendor image removed (deploy/derived/postgres). Like the other qubesight/* images it is
+    # not on a public registry: load it from the release package (images/ or the signed own-images archives) into the registry global.imageRegistry names.
+    repository: qubesight/metadata-db
+    tag: "16.16-qs1"
+    pullPolicy: IfNotPresent
+  storage:
+    size: "20Gi"
+    storageClass: ""
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+    limits:
+      cpu: "1"
+      memory: "2Gi"
+  auth:
+    existingSecret: ""
+    username: "qubesight_admin"
+    database: "qubesight_metadata"
+    # If empty, a random password is generated at deployment
+    password: ""
+
+clickhouse:
+  enabled: true
+  image:
+    # 2.0.141: the ClickHouse server image of deploy/images.lock with the glibc security update (deploy/derived/clickhouse). Like the other qubesight/* images it is not on a
+    # public registry: load it from the release package (images/ or the signed own-images archives) into the registry global.imageRegistry names.
+    repository: qubesight/log-db
+    tag: "26.8.65.19-qs1"
+    pullPolicy: IfNotPresent
+  cluster:
+    shards: 1
+    replicas: 1
+  storage:
+    # Customer storage size is unconstrained (no hardcoded TB cap)
+    size: "500Gi"
+    storageClass: ""
+  retention:
+    days: 365
+    coldStorageAfterDays: 90
+    s3Backup:
+      enabled: false
+      bucket: ""
+      endpoint: ""
+      region: ""
+  # Start wrapper: sets ClickHouse's memory ceiling to 80 % of resources.limits.memory (ClickHouse 24.3 cannot always read the
+  # container limit itself). Not applied when no memory limit is set. Set false to start the image's own entrypoint.
+  startWrapper:
+    enabled: true
+  resources:
+    requests:
+      cpu: "2"
+      memory: "4Gi"
+    limits:
+      cpu: "8"
+      memory: "16Gi"
+  auth:
+    existingSecret: ""
+    username: "default"
+    password: ""
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: qubesight.local
+      paths:
+        - path: /
+          pathType: ImplementationSpecific
+  tls: []
+  # privateOnly rejects non-RFC1918 traffic if configured via annotation
+  privateOnly: true
+
+# Marketplace configuration: optional channel metadata.
+# Direct on-premise and customer-cloud installs do NOT require marketplace credentials.
+marketplace:
+  enabled: false
+  provider: "none" # "aws", "azure", "gcp", or "none"
+  planId: ""
+  customerIdentifier: ""

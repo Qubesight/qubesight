@@ -1,0 +1,163 @@
+{{- if .Values.clickhouse.enabled }}
+{{- /* Start wrapper (same behaviour as the compose install): sets ClickHouse's memory ceiling to 80 % of the container memory limit.
+       Active only when clickhouse.startWrapper.enabled (default true) and clickhouse.resources.limits.memory is set. */}}
+{{- $chMemLimit := "" }}
+{{- with .Values.clickhouse.resources }}{{- with .limits }}{{- if .memory }}{{- $chMemLimit = .memory | toString }}{{- end }}{{- end }}{{- end }}
+{{- $chWrapper := and $chMemLimit (ne (toString (dig "startWrapper" "enabled" true .Values.clickhouse)) "false") }}
+{{- /* Product ClickHouse settings (same files as the compose install, pipeline/clickhouse/): memory.xml (crash reports to the vendor off, databases loaded
+       synchronously, caches), users.xml (compatibility 24.3: the defaults the pipeline relies on stay what they were on 24.3, e.g. insert_deduplicate=0 so two
+       identical audit events in one block are both kept) and system-logs.xml (TTL on ClickHouse's own system logs). Always mounted. */}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "qubesight.fullname" . }}-clickhouse-config
+  labels:
+    {{- include "qubesight.labels" . | nindent 4 }}
+    app.kubernetes.io/component: clickhouse
+data:
+  memory.xml: |
+{{ .Files.Get "files/qs-clickhouse-memory.xml" | indent 4 }}
+  tuning.xml: |
+{{ .Files.Get "files/qs-clickhouse-users.xml" | indent 4 }}
+  system-logs.xml: |
+{{ .Files.Get "files/qs-clickhouse-system-logs.xml" | indent 4 }}
+---
+{{- if $chWrapper }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "qubesight.fullname" . }}-clickhouse-start
+  labels:
+    {{- include "qubesight.labels" . | nindent 4 }}
+    app.kubernetes.io/component: clickhouse
+data:
+  qs-clickhouse-start.sh: |
+{{ .Files.Get "files/qs-clickhouse-start.sh" | indent 4 }}
+---
+{{- end }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "qubesight.fullname" . }}-clickhouse
+  labels:
+    {{- include "qubesight.labels" . | nindent 4 }}
+    app.kubernetes.io/component: clickhouse
+spec:
+  serviceName: {{ include "qubesight.fullname" . }}-clickhouse
+  replicas: {{ .Values.clickhouse.cluster.replicas }}
+  selector:
+    matchLabels:
+      {{- include "qubesight.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: clickhouse
+  template:
+    metadata:
+      labels:
+        {{- include "qubesight.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: clickhouse
+    spec:
+      containers:
+        - name: clickhouse
+          image: "{{ .Values.global.imageRegistry }}{{ .Values.clickhouse.image.repository }}:{{ .Values.clickhouse.image.tag }}"
+          imagePullPolicy: {{ .Values.clickhouse.image.pullPolicy }}
+          {{- if $chWrapper }}
+          command: ["/bin/bash", "/usr/local/bin/qs-clickhouse-start.sh"]
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: 8123
+              protocol: TCP
+            - name: native
+              containerPort: 9000
+              protocol: TCP
+          env:
+            {{- if $chWrapper }}
+            - name: QS_CLICKHOUSE_MEMORY_LIMIT
+              value: {{ $chMemLimit | quote }}
+            {{- end }}
+            - name: CLICKHOUSE_USER
+              value: {{ .Values.clickhouse.auth.username | quote }}
+            - name: CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "qubesight.fullname" . }}-secrets
+                  key: clickhouse-password
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/clickhouse
+            - name: qs-config
+              mountPath: /etc/clickhouse-server/config.d/memory.xml
+              subPath: memory.xml
+              readOnly: true
+            - name: qs-config
+              mountPath: /etc/clickhouse-server/config.d/system-logs.xml
+              subPath: system-logs.xml
+              readOnly: true
+            - name: qs-config
+              mountPath: /etc/clickhouse-server/users.d/tuning.xml
+              subPath: tuning.xml
+              readOnly: true
+            {{- if $chWrapper }}
+            - name: qs-start
+              mountPath: /usr/local/bin/qs-clickhouse-start.sh
+              subPath: qs-clickhouse-start.sh
+              readOnly: true
+            {{- end }}
+          livenessProbe:
+            httpGet:
+              path: /ping
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /ping
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.clickhouse.resources | nindent 12 }}
+      volumes:
+        - name: qs-config
+          configMap:
+            name: {{ include "qubesight.fullname" . }}-clickhouse-config
+        {{- if $chWrapper }}
+        - name: qs-start
+          configMap:
+            name: {{ include "qubesight.fullname" . }}-clickhouse-start
+        {{- end }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- if .Values.clickhouse.storage.storageClass }}
+        storageClassName: {{ .Values.clickhouse.storage.storageClass | quote }}
+        {{- else if .Values.global.storageClass }}
+        storageClassName: {{ .Values.global.storageClass | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.clickhouse.storage.size | quote }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "qubesight.fullname" . }}-clickhouse
+  labels:
+    {{- include "qubesight.labels" . | nindent 4 }}
+    app.kubernetes.io/component: clickhouse
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8123
+      targetPort: http
+      protocol: TCP
+      name: http
+    - port: 9000
+      targetPort: native
+      protocol: TCP
+      name: native
+  selector:
+    {{- include "qubesight.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: clickhouse
+{{- end }}

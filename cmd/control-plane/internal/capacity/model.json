@@ -1,0 +1,202 @@
+{
+ "_comment": "Ölçülen kapasite katsayıları (docs/PERFORMANCE.md). Tek kaynak: hem Go (internal/capacity) hem scripts/loadtest/sizing.py bu dosyayı okur; algoritmalar iki dilde de yazılıdır ve testdata/golden.json ile eşitliği doğrulanır. Değer değiştirirseniz `python3 scripts/loadtest/sizing.py --write-golden` çalıştırın.",
+ "headroom": 0.3,
+ "syslog_vector_cpu_limit": 2.0,
+ "constants": {
+  "worker_eps": {
+   "value": 8000,
+   "status": "ölçüldü",
+   "note": "tek bölüm, tek worker, iyileştirilmiş imaj (Aho-Corasick ön eleme + lz4): 7,97-8,18 bin/sn (S13a/b); iyileştirme öncesi 7,0-7,4 bin (S1-S4)"
+  },
+  "worker_eps_heavy": {
+   "value": 3300,
+   "status": "ölçüldü",
+   "note": "ağır SQL karışımı: %45 ağır ifade (uzun ORM SELECT, 100'lük toplu INSERT, 500'lük IN, T-SQL), ileti ≈ 3,8 KB; iyileştirilmiş imajla 3,30-3,33 bin/sn (S13c), öncesi 2,79-2,84 bin (S10)"
+  },
+  "measured_max_eps": {
+   "value": 13500,
+   "status": "ölçüldü",
+   "note": "Kafka yolunda sürdürülen en yüksek hız (2 bölüm + 2 worker, kısa SQL, iyileştirme öncesi imaj; S6)"
+  },
+  "measured_max_eps_heavy": {
+   "value": 3300,
+   "status": "ölçüldü",
+   "note": "ağır SQL karışımında tek worker'ın sürdürdüğü hız (S13c)"
+  },
+  "worker_scale_eff": {
+   "value": 0.94,
+   "status": "ölçüldü",
+   "note": "2 worker 13,5 bin/sn = 2 × 6,75 bin (S6, iyileştirme öncesi imaj)"
+  },
+  "worker_cpu": {
+   "value": 1.0,
+   "status": "ölçüldü",
+   "note": "tavanda ortalama 0,63-0,77 çekirdek (S1-S6)"
+  },
+  "worker_ram_gib": {
+   "value": 1.0,
+   "status": "ölçüldü",
+   "note": "tavanda 0,5-0,8 GiB; 32 MiB toplu iş sınırı + GC tavanı için 1 GiB"
+  },
+  "worker_ram_gib_heavy": {
+   "value": 2.0,
+   "status": "varsayım",
+   "note": "ağır karışımda 0,88 GiB ölçüldü (1 GiB sınırının %86'sı): payı için 2 GiB"
+  },
+  "vector_parse_eps": {
+   "value": 3500,
+   "status": "ölçüldü",
+   "note": "bir Vector örneğinin ayrıştırma tavanı (S5): 0,5 CPU ≈ 1,06 bin, ≥ 1,5 CPU ≈ 3,5 bin satır/sn"
+  },
+  "vector_parse_cpu_per_keps": {
+   "value": 0.38,
+   "status": "ölçüldü",
+   "note": "çekirdek / 1000 satır/sn (S5)"
+  },
+  "vector_raw_eps_per_cpu": {
+   "value": 45000,
+   "status": "ölçüldü",
+   "note": "ayrıştırmasız ham alım: 0,5 CPU ≈ 22 bin, 2 CPU ≈ 56 bin satır/sn (S7)"
+  },
+  "ch_cpu_base": {
+   "value": 0.1,
+   "status": "ölçüldü",
+   "note": "boşta/sabit yük: 1 bin olay/sn'de toplam 0,22 çekirdek (S0)"
+  },
+  "ch_cpu_per_keps": {
+   "value": 0.12,
+   "status": "ölçüldü",
+   "note": "çekirdek / 1000 olay/sn (yazım + özet tablolar + birleştirme): 1 bin → 0,22, 4 bin → 0,51, 13,6 bin → 1,69 çekirdek (S0, S6)"
+  },
+  "ch_cpu_per_keps_heavy": {
+   "value": 0.25,
+   "status": "ölçüldü",
+   "note": "ağır SQL karışımı (olay ≈ 3,8 KB): 2,8 bin olay/sn'de 0,64-0,79 çekirdek (S10)"
+  },
+  "ch_peak_factor": {
+   "value": 2.0,
+   "status": "ölçüldü",
+   "note": "zirve CPU ≈ ortalamanın 2 katı (birleştirmeler; 1,7 çekirdek ort. → 3,2-3,5 zirve)"
+  },
+  "ch_ram_base_gib": {
+   "value": 1.2,
+   "status": "ölçüldü",
+   "note": "1,5-6 bin olay/sn'de 1,2-1,5 GiB"
+  },
+  "ch_ram_per_keps": {
+   "value": 0.1,
+   "status": "ölçüldü",
+   "note": "13,5 bin olay/sn'de 2,2-2,7 GiB"
+  },
+  "rp_cpu_base": {
+   "value": 0.08,
+   "status": "ölçüldü",
+   "note": "boşta/sabit yük (S0)"
+  },
+  "rp_cpu_per_keps": {
+   "value": 0.015,
+   "status": "ölçüldü",
+   "note": "üretim + tüketim; 13,6 bin olay/sn'de 0,25 çekirdek (S6)"
+  },
+  "rp_ram_gib": {
+   "value": 1.0,
+   "status": "ölçüldü",
+   "note": "--memory 1G ile 0,95-1,0 GiB; sayfa önbelleği için 2 GiB önerilir"
+  },
+  "rp_overhead": {
+   "value": 1.05,
+   "status": "ölçüldü",
+   "note": "ileti başına ≈ olay boyutu + %5 (2,0 KB / 1,9 KB)"
+  },
+  "event_bytes": {
+   "value": 1900,
+   "status": "ölçüldü",
+   "note": "Kafka yolunda yük üretecinin gönderdiği tam şemalı JSON (kısa SQL karışımı); Filebeat/Event Hub iletileri farklı boyutta olur"
+  },
+  "event_bytes_syslog": {
+   "value": 2600,
+   "status": "ölçüldü",
+   "note": "syslog yolunda Vector'ün Kafka'ya yazdığı ileti: 311 MB / 120 bin olay (S12)"
+  },
+  "event_bytes_heavy": {
+   "value": 3800,
+   "status": "ölçüldü",
+   "note": "ağır SQL karışımı, Kafka yolu (S10)"
+  },
+  "compress_ratio": {
+   "value": 5.0,
+   "status": "varsayım",
+   "note": "Vector lz4: sentetik yükte 8,3× ölçüldü (S12); gerçek denetim verisinde 4-8× beklenir"
+  },
+  "ch_bytes_per_event_heavy": {
+   "value": 765,
+   "status": "ölçüldü",
+   "note": "ağır SQL karışımı: ana tablo 714 + özet tablolar 51 bayt (S10d)"
+  },
+  "ch_bytes_per_event": {
+   "value": 260,
+   "status": "ölçüldü",
+   "note": "ana tablo 216 + özet tablolar 44 bayt (sentetik, dar SQL kümesi; S0). Laboratuvarın geri yüklenmiş Guardium verisi ana tabloda 28 bayt/satır; gerçek canlı SQL daha büyük olabilir"
+  },
+  "other_cpu": {
+   "value": 2.0,
+   "status": "varsayım",
+   "note": "control-plane (API), PostgreSQL, arayüz; yük altında ölçülmedi (boşta: control-plane 75 MiB, PostgreSQL 20-150 MiB)"
+  },
+  "other_ram_gib": {
+   "value": 4.0,
+   "status": "varsayım",
+   "note": "control-plane + PostgreSQL + arayüz"
+  },
+  "other_cpu_min": {
+   "value": 1.0,
+   "status": "varsayım",
+   "note": "alım için asgari (arayüz kullanılmıyorken)"
+  },
+  "other_ram_gib_min": {
+   "value": 2.0,
+   "status": "varsayım",
+   "note": "alım için asgari"
+  },
+  "query_cores": {
+   "value": 4.0,
+   "status": "gözlem",
+   "note": "pano/rapor sorguları için ClickHouse CPU payı: laboratuvarın 37,7 M satırlık tablosunda tek bir arayüz oturumu ortalama ≈ 5 çekirdek yedi (alım 10 bin/sn ≈ 1,3 çekirdek)"
+  },
+  "query_ram_gib": {
+   "value": 8.0,
+   "status": "ölçüldü",
+   "note": "ürünün sorgu başına sınırı (users.xml max_memory_usage = 6 GiB) + 2 GiB işletim sistemi"
+  },
+  "arch_ratio": {
+   "value": 0.8,
+   "status": "ölçüldü",
+   "note": "Arşivdeki günlük Parquet dosyasının satır başı baytı / ClickHouse satır başı baytı (lab 2026-12-09: 26,7 / 33,9 = 0,79). Arşiv >= 1M satır içerince ölçülen oran kullanılır (clusternode.EstimateArchive)."
+  },
+  "arch_block_factor": {
+   "value": 1.45,
+   "status": "ölçüldü",
+   "note": "10 dakikalık blok dosyalarının günlük dosyaya göre satır başı boyutu (lab: 38,4 / 26,7)."
+  },
+  "arch_block_days": {
+   "value": 33,
+   "status": "varsayım",
+   "note": "Blok dosyaları 30 gün kilitli kalır + birleşmesi için ~3 gün."
+  },
+  "arch_manifest_gib_year": {
+   "value": 0.5,
+   "status": "gözlem",
+   "note": "Manifestler (lab: 18,7 MB / 2177 dosya)."
+  },
+  "arch_headroom": {
+   "value": 1.2,
+   "status": "varsayım",
+   "note": "Arşiv diskinde pay."
+  },
+  "arch_base_gib": {
+   "value": 10,
+   "status": "varsayım",
+   "note": "Tanıkta arşiv için sabit taban (Keeper/etcd/kuyruk ayrı sayılır)."
+  }
+ }
+}

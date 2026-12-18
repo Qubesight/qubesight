@@ -1,0 +1,86 @@
+QubeSight MinIO patch 4 of the security patches: SN-2026-020 (S3 DeleteObjects: an object name with a ".." segment reaches another bucket or the meta bucket).
+Applies on top of patches 1 to 3 on tag RELEASE.2025-10-15T17-29-55Z.
+
+Origin: OWN change. The root cause and the idea of the pool part are those of commit a18293d0c309b93fe9c69f45ed8f44fe558fe01d "fix(pools): keep rejected names out of a
+single-pool bulk delete" of the maintained fork pgsty/silo (AGPL-3.0, author Feng Ruohang; https://github.com/pgsty/silo/commit/a18293d0c309b93fe9c69f45ed8f44fe558fe01d ,
+ledger entry SN-2026-020). That commit does not apply to this tag (its erasure-server-pool.go hunk needs code of a newer tree), so it was written again for this tree; its test
+file was not used (it needs helpers of the fork); our tests are scripts/minio/tests/qs-objectlock-unit-tests.patch.
+Root cause: the S3 handler (cmd/bucket-handlers.go DeleteMultipleObjectsHandler) takes the names from the XML body, so the path and query checks of the HTTP middleware never see them,
+and it did not validate them; erasureServerPools.DeleteObjects computed checkDelObjArgs per name but still dispatched ALL names to the drives and cleared the error of an entry that a
+pool reported as found. xlStorage joins the name to the bucket directory, so "../<other bucket>/<key>" names a path in another bucket (or ".minio.sys"): a delete marker on a locked
+object (hides the latest version) or a version purge, bypassing the bucket the caller was authorized for. Two names that normalize to the same path also took the bulk lock twice.
+Fix: (1) the handler validates every key with checkDelObjArgs, as the single DeleteObject path does, after the authentication check, and returns XMinioInvalidObjectName for that
+entry only; the key is not authorized, locked or deleted; (2) the pool keeps the error of a rejected entry and deletes the valid ones as a request of their own (defense in depth for
+other callers). Legitimate names (dots inside a segment, unicode, spaces, 1024 bytes, directory markers) are unchanged: only names IsValidObjectPrefix rejects are refused, which
+the single-object paths already refuse.
+diff --git a/cmd/bucket-handlers.go b/cmd/bucket-handlers.go
+index 564572f..d3c04df 100644
+--- a/cmd/bucket-handlers.go
++++ b/cmd/bucket-handlers.go
+@@ -513,6 +513,22 @@ func (api objectAPIHandlers) DeleteMultipleObjectsHandler(w http.ResponseWriter,
+ 			}
+ 			continue
+ 		}
++		// The names of a DeleteObjects request come from its XML body, so the
++		// path and query checks of the HTTP middleware never see them. A name
++		// that is not a valid object name (for example one with a ".." segment,
++		// which names a path in another bucket once it is joined to this bucket
++		// on the drives) is the error of its own entry, as it is for a single
++		// DeleteObject request. It is not authorized, locked or deleted.
++		if err := checkDelObjArgs(ctx, bucket, object.ObjectName); err != nil {
++			apiErr := toAPIError(ctx, err)
++			deleteResults[index].errInfo = DeleteError{
++				Code:      apiErr.Code,
++				Message:   apiErr.Description,
++				Key:       object.ObjectName,
++				VersionID: object.VersionID,
++			}
++			continue
++		}
+ 		if object.VersionID != "" && object.VersionID != nullVersionID {
+ 			if _, err := uuid.Parse(object.VersionID); err != nil {
+ 				apiErr := errorCodes.ToAPIErr(ErrNoSuchVersion)
+diff --git a/cmd/erasure-server-pool.go b/cmd/erasure-server-pool.go
+index 6b12ec4..bca9912 100644
+--- a/cmd/erasure-server-pool.go
++++ b/cmd/erasure-server-pool.go
+@@ -26,6 +26,7 @@ import (
+ 	"math/rand"
+ 	"net/http"
+ 	"path"
++	"slices"
+ 	"sort"
+ 	"strconv"
+ 	"strings"
+@@ -1249,6 +1250,31 @@ func (z *erasureServerPools) DeleteObjects(ctx context.Context, bucket string, o
+ 		objSets.Add(objects[i].ObjectName)
+ 	}
+ 
++	// A name that fails the check keeps its error and goes no further: joined to
++	// the bucket on the drives, a name with a ".." segment names a path in
++	// another bucket or in the meta bucket, so it must not be locked, looked up
++	// or sent to a drive (and a pool that reports it as found must not clear its
++	// error below). The other names are deleted as a request of their own, so
++	// everything below sees only names that passed. (Idea and test of the
++	// maintained fork pgsty/silo, commit a18293d0c, adapted to this tree.)
++	if slices.ContainsFunc(derrs, func(err error) bool { return err != nil }) {
++		valid, at := make([]ObjectToDelete, 0, len(objects)), make([]int, 0, len(objects))
++		for i, obj := range objects {
++			if derrs[i] == nil {
++				valid, at = append(valid, obj), append(at, i)
++			} else {
++				dobjects[i].ObjectName = decodeDirObject(obj.ObjectName)
++			}
++		}
++		if len(valid) > 0 {
++			deleted, errs := z.DeleteObjects(ctx, bucket, valid, opts)
++			for j, i := range at {
++				dobjects[i], derrs[i] = deleted[j], errs[j]
++			}
++		}
++		return dobjects, derrs
++	}
++
+ 	// Acquire a bulk write lock across 'objects'
+ 	multiDeleteLock := z.NewNSLock(bucket, objSets.ToSlice()...)
+ 	lkctx, err := multiDeleteLock.GetLock(ctx, globalOperationTimeout)

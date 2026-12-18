@@ -1,0 +1,199 @@
+{
+ "audit-disabled": [
+  "Herhangi bir veritabanında (Oracle, SQL Server, PostgreSQL, MySQL, MongoDB, Couchbase) denetimi kapatan ya da azaltan komut görüldüğünde alarm üretir."
+ ],
+ "change-unapproved": [
+  "Değişiklik kaydı uyumu (Raporlar → Değişiklik uyumu) bir DDL/DCL değişikliğini onaylı bir ServiceNow / Jira / REST / CSV değişiklik kaydıyla eşleştiremediğinde alarm üretir; olaylar kullanıcı ve sunucu başına tek alarmda toplanır. Değişiklik kaydı kaynağı tanımlı değilse çalışmaz (Enterprise).",
+  "Değişiklik kaydı uyumu (Güvence Merkezi → Değişiklik uyumu) bir DDL/DCL değişikliğini onaylı bir ServiceNow / Jira / REST / CSV değişiklik kaydıyla eşleştiremediğinde alarm üretir; olaylar kullanıcı ve sunucu başına tek alarmda toplanır. Değişiklik kaydı kaynağı tanımlı değilse çalışmaz (Enterprise)."
+ ],
+ "cold-export-lag": [
+  "Aktivite logları kilitli depoya belirlenen süreden (varsayılan 60 dakika) uzun süre aktarılamadığında ya da aktarım hata verdiğinde alarm üretir: bu süre içindeki veri henüz değiştirilemez değildir ve sıcak katmandan silinmez."
+ ],
+ "cold-store-tamper": [
+  "Kilitli depoda bir dosya silme işaretiyle gizlendiğinde, üstüne yeni bir sürüm yazıldığında ya da 10 dakikalık bir dosya aktarım anındaki özetle tutmadığında alarm üretir. Asıl sürüm kilitli kaldığı için ürün onu geri getirir; depo kimlik bilgisine erişimi olan hesaplar incelenmelidir."
+ ],
+ "cold-store-unreachable": [
+  "Değiştirilemez arşivin deposuna (MinIO/S3) ulaşılamadığında ya da bucket'ın nesne kilidi kapalı/zayıflamış görüldüğünde alarm üretir.",
+  "Değiştirilemez arşivin deposuna (MinIO/S3) ulaşılamadığında ya da bucket'ın nesne kilidi devre dışı/zayıflamış görüldüğünde alarm üretir."
+ ],
+ "cold-violation": [
+  "ClickHouse'taki aktivite logları değiştirilemez arşivdeki (kilitli depo) kopyayla karşılaştırıldığında silinmiş, değiştirilmiş ya da sonradan eklenmiş satır bulunursa alarm üretir. Kilitli kopya asıl kayıttır; farklar Denetim ve Bütünlük → Değiştirilemez Arşiv'de asıl ve güncel hâliyle görünür."
+ ],
+ "guardium-agent-down": [
+  "Bir S-TAP ya da Universal Connector pasif olduğunda, denetim motorlarının bir kısmı durduğunda ya da etkin görünse de toplayıcıya yanıt vermediğinde alarm üretir: ilgili veritabanı etkinliği denetlenmiyor olabilir.",
+  "Bir S-TAP ya da Universal Connector pasif olduğunda, denetim motorlarının bir kısmı durduğunda ya da etkin görünse de kolektöre yanıt vermediğinde alarm üretir: ilgili veritabanı etkinliği denetlenmiyor olabilir."
+ ],
+ "guardium-archive-missing": [
+  "Bir Guardium ünitesinin canlı (SNMP) kayıtları belirlenen süreden (varsayılan 36 saat) eski olduğu halde hiçbir arşiv restore'uyla karşılaştırılmadıysa alarm üretir: o günün arşivi üretilmemiş, indirilememiş ya da restore hata vermiştir. Canlı kayıtlar korunur."
+ ],
+ "guardium-data-stale": [
+  "Guardium sağlık turu (Managed Units, S-TAP, GIM raporları) başarısız olduğunda ya da belirlenen süre boyunca yenilenmediğinde alarm üretir; ekrandaki durumlara güvenilemez demektir."
+ ],
+ "guardium-excessive-activity": [
+  "Daha önce diski doldurmayan ama son birkaç saatte ya da günde Guardium'a aşırı kayıt yazmaya başlayan aktivite demetlerini (DB kullanıcısı + istemci + kaynak program) bulur ve bildirimde \"bu aktiviteyi ignore edelim mi?\" diye sorar; onaylanırsa tuple grubuna yazılır ve politika yeniden basılır. Varsayılan olarak kapalıdır: önce Guardium → Gürültü yönetimi'nden ön kontrolü yapıp ayarları açın.",
+  "Daha önce diski doldurmayan ama son birkaç saatte ya da günde Guardium'a aşırı kayıt yazmaya başlayan aktivite demetlerini (DB kullanıcısı + istemci + kaynak program) bulur ve bildirimde \"bu aktiviteyi ignore edelim mi?\" diye sorar; onaylanırsa tuple grubuna yazılır ve politika yeniden basılır. Varsayılan olarak kapalıdır: önce Boru Hattı → Gürültü yönetimi'nden ön kontrolü yapıp ayarları açın.",
+  "Daha önce diski doldurmayan ama son birkaç saatte ya da günde Guardium'a aşırı kayıt yazmaya başlayan aktivite demetlerini (DB kullanıcısı + istemci + kaynak program) bulur ve bildirimde \"bu aktiviteyi ignore edelim mi?\" diye sorar; onaylanırsa tuple grubuna yazılır ve politika yeniden basılır. Varsayılan olarak devre dışıdır: önce Boru Hattı → Gürültü yönetimi'nden ön kontrolü yapıp ayarları açın."
+ ],
+ "guardium-gim-fault": [
+  "Bir GIM istemcisinde başarısız ya da uzun süredir bekleyen modül işlemi (kurulum, güncelleme) olduğunda alarm üretir."
+ ],
+ "guardium-live-not-in-archive": [
+  "Guardium arşivi restore edildikten sonra, o ünitenin canlı (SNMP) gelen kayıtlarından arşivde karşılığı bulunamayan kaldığında alarm üretir. Bu kayıtlar silinmez; Guardium arşivi canlı yolun her olayını içermelidir, kalan kayıt eşleştirmede ya da arşivde eksik demektir."
+ ],
+ "guardium-policy-alert": [
+  "Guardium'un kendi politika kurallarının (önem derecesi > 0) ürettiği alarmları iletir."
+ ],
+ "guardium-resource": [
+  "Bir Guardium biriminin kök ya da /var diski belirlenen eşiği (varsayılan %90) aştığında ya da Buff Usage Monitor'da boş sniffer tamponu eşiğin (varsayılan %20) altına indiğinde alarm üretir."
+ ],
+ "guardium-restore-mismatch": [
+  "Bir Guardium arşiv dosyası restore edildikten sonra yapılan doğrulamada arşivin kendi satır sayacı okunan satırdan fazlaysa, aynadaki bir hata/ihlal/Full SQL kaydı raporda yoksa ya da arşivde dolu bir alan (istemci IP/port, sunucu türü, uygulama kullanıcısı) raporda boş kaldıysa alarm üretir. Ayrıntı: Guardium → Arşiv Restore → dosya → Doğrulama.",
+  "Bir Guardium arşiv dosyası restore edildikten sonra yapılan doğrulamada arşivin kendi satır sayacı okunan satırdan fazlaysa, aynadaki bir hata/ihlal/Full SQL kaydı raporda yoksa ya da arşivde dolu bir alan (istemci IP/port, sunucu türü, uygulama kullanıcısı) raporda boş kaldıysa alarm üretir. Ayrıntı: Guardium → Arşivden yükleme → dosya → Doğrulama."
+ ],
+ "guardium-stap-events": [
+  "Guardium'un S-TAP Events ve GIM Events raporlarında son bir saatte hata/uyarı olayı göründüğünde alarm üretir; olay akışı durunca otomatik çözülür."
+ ],
+ "guardium-unit-down": [
+  "Central Manager ya da yönetilen bir Guardium biriminin (kollektör, aggregator, uygulama düğümü) çevrimdışı olduğu ya da CM'e ulaşılamadığı durumda alarm üretir; cihaz geri gelince otomatik çözülür.",
+  "Central Manager ya da yönetilen bir Guardium biriminin (kolektör, aggregator, uygulama düğümü) çevrimdışı olduğu ya da CM'e ulaşılamadığı durumda alarm üretir; cihaz geri gelince otomatik çözülür."
+ ],
+ "guardium-unit-tls": [
+  "Bir Guardium birimi (CM, kollektör, aggregator) çalışıyor ama QubeSight sertifikasına güvenmediği için S-TAP durumunu ve olaylarını okuyamadığında alarm üretir (ör. birim sertifikasını yeniledi). Alarmda sertifikanın parmak izi ve güvenme adımları yazar; güvenilince otomatik çözülür.",
+  "Bir Guardium birimi (CM, kolektör, aggregator) çalışıyor ama QubeSight sertifikasına güvenmediği için S-TAP durumunu ve olaylarını okuyamadığında alarm üretir (ör. birim sertifikasını yeniledi). Alarmda sertifikanın parmak izi ve güvenme adımları yazar; güvenilince otomatik çözülür."
+ ],
+ "health-audit-write": [
+  "QubeSight'ın kendi denetim kaydı yazılamıyorsa alarm üretir (denetim izi eksik kalır)."
+ ],
+ "health-backup-failed": [
+  "Bir yedek türünün (PostgreSQL / ClickHouse) en son koşusu başarısız olduğunda alarm üretir; sonraki başarılı koşu alarmı otomatik çözer."
+ ],
+ "health-backup-overdue": [
+  "Otomatik yedekleme kapatıldığında ya da son başarılı yedek RPO süresinden (varsayılan 26 saat) eskiyse alarm üretir.",
+  "Otomatik yedekleme devre dışı bırakıldığında ya da son başarılı yedek RPO süresinden (varsayılan 26 saat) eskiyse alarm üretir."
+ ],
+ "health-component": [
+  "ClickHouse, PostgreSQL, Redpanda veya Worker art arda yoklamada yanıt vermediğinde alarm üretir."
+ ],
+ "health-disk": [
+  "ClickHouse veri diski belirlenen doluluk eşiğini (varsayılan %85) aştığında alarm üretir."
+ ],
+ "health-disk-forecast": [
+  "Veri diski bugünkü büyüme hızıyla 14 günden kısa sürede disk koruması eşiğine (devre dışıysa %95) ulaşacaksa alarm üretir; saklama süresi diske sığıyorsa üretmez. En az 3 günlük ölçüm gerekir (Veri ve Yedekleme → Saklama)."
+ ],
+ "health-dr-drill": [
+  "Son geri yükleme provası başarısızsa ya da prova aralığının iki katından eskiyse alarm üretir (yedek var ama geri yüklenebildiği kanıtlanmıyor)."
+ ],
+ "health-forwarding": [
+  "Yönetici hareketlerini SIEM'e ileten kanalda bekleyen kayıt birikirse alarm üretir."
+ ],
+ "health-history-import": [
+  "CloudWatch Logs geçmiş içe aktarması disk %70'in üzerine çıktığı için 2 dakikadan uzun duraklarsa (yer açılınca kendiliğinden sürer) ya da bir grup okunamadığı için 10 dakikadan uzun hata durumunda kalırsa alarm üretir (Akış Kaynakları → AWS CloudWatch Logs)."
+ ],
+ "health-host-cpu": [
+  "QubeSight'ın çalıştığı bir sunucunun (kümede her düğüm) işlemci kullanımının 15 dakikalık ortalaması %90'ın üstündeyse alarm üretir. Yalnız sunucunun kendi ölçümüyle değerlendirilir."
+ ],
+ "health-host-memory": [
+  "QubeSight'ın çalıştığı bir sunucunun (kümede her düğüm) belleği 10 dakikadır %90'ın üstündeyse alarm üretir. Yalnız sunucunun kendi ölçümüyle değerlendirilir (konteyner sınırıyla değil).",
+  "QubeSight'ın çalıştığı bir sunucunun (kümede her düğüm) belleği 10 dakikadır %90'ın üstündeyse alarm üretir. Yalnız sunucunun kendi ölçümüyle değerlendirilir (konteyner sınırıyla değil). Aynı kural, ClickHouse'un bellek sınırı sunucunun izin verdiğinin çok altındaysa da uyarır."
+ ],
+ "health-install-dir": [
+  "Çalışan bir düğümün kurulum dizini (docker-compose.yml, .env, secrets/) ya da konteynerlere bağlanan yapılandırma yolları kaybolduğunda düğüm başına alarm üretir; konteynerler çalışsa da bir sonraki yeniden başlatma ya da güncelleme düğümü açamaz. Yapılacak: dizini yedeğinden ya da kurulum paketinden geri getirin (Sistem ve Küme → Güncelleme / docs/INSTALL.md)."
+ ],
+ "health-license-end": [
+  "Enterprise lisansı ya da süreli dönem bitmeden 7 gün ve 1 gün önce ve bittiğinde, tanımlı Event Hub / Kinesis / CloudWatch Logs kaynaklarını, saklama sürelerini ve veri kaybının başlayacağı anı bildirir; lisans gelince çözülür (Ayarlar → Lisans)."
+ ],
+ "health-login-heartbeat": [
+  "Giriş kalp atışı etkin bir kaynakta veritabanı QubeSight'ın bilerek başarısız girişine yanıt verdiği hâlde kaydı 2 aralık + 10 dakika içinde gelmezse (denetim yolu kesik), veritabanına art arda 3 denemede ulaşılamazsa ya da qubesightheartbeat girişi kabul edilirse alarm üretir (Kaynak Sağlığı → Kalp atışı)."
+ ],
+ "health-logmine-failed": [
+  "Loglardan hassas veri keşfi analizi art arda (varsayılan 3) başarısız olduğunda alarm üretir (ClickHouse'a ulaşılamıyor, zaman aşımı…): log kaynaklı hassasiyet kanıtı güncellenemez; sonraki başarılı analiz alarmı otomatik çözer."
+ ],
+ "health-no-channel": [
+  "Hiçbir e-posta/syslog/webhook kanalı etkin değilse alarm üretir: alarmlar kimseye ulaşmaz."
+ ],
+ "health-notification": [
+  "Bir bildirim kanalına teslimat başarısız olduğunda (ölü mektup) ya da kanal testi başarısızsa alarm üretir.",
+  "Bir bildirim kanalına teslimat başarısız olduğunda (ölü mektup) ya da kanal sınaması başarısızsa alarm üretir."
+ ],
+ "health-restore-failed": [
+  "Guardium arşiv restore işlemlerinde son 24 saatte hata olduğunda alarm üretir."
+ ],
+ "health-rollup-lag": [
+  "Ön-hesap (checkpoint) katmanı belirlenen süreden fazla geride kaldığında ya da hata verdiğinde alarm üretir."
+ ],
+ "health-scan-failed": [
+  "Bir veritabanı sunucusunun hassas veri taraması art arda (varsayılan 3) başarısız olduğunda alarm üretir (tarama hesabı reddedildi, sunucuya ulaşılamıyor…); sonraki başarılı tarama alarmı otomatik çözer."
+ ],
+ "health-storage-lifecycle": [
+  "Disk dolduğu için gelen olaylar yazılmıyorsa (kritik) ya da disk koruması son 24 saatte en eski veriyi sildiyse alarm üretir (Ayarlar → Veri Yaşam Döngüsü).",
+  "Disk dolduğu için gelen olaylar yazılmıyorsa (kritik) ya da disk koruması son 24 saatte en eski veriyi sildiyse alarm üretir (Veri ve Yedekleme → Saklama)."
+ ],
+ "health-update": [
+  "Otomatik güncelleme başarısız olup sistem önceki sürüme döndüğünde, güncelleme kanalına günlerce (varsayılan 3) ulaşılamadığında ya da imzalı bildirgesi geçersiz/süresi dolmuş olduğunda ve ilke 'bildir'/'indir' iken yeni sürüm beklediğinde alarm üretir (Sistem ve Küme → Güncelleme).",
+  "Otomatik güncelleme başarısız olup sistem önceki sürüme döndüğünde, güncelleme kanalına günlerce (varsayılan 3) ulaşılamadığında ya da imzalı bildirgesi geçersiz/süresi dolmuş olduğunda ve politika 'bildir'/'indir' iken yeni sürüm beklediğinde alarm üretir (Sistem ve Küme → Güncelleme)."
+ ],
+ "login-burst": [
+  "Aynı kullanıcı ve istemciden kısa sürede çok sayıda başarısız veritabanı girişi olduğunda alarm üretir."
+ ],
+ "masking-drift": [
+  "QubeSight'ın uyguladığı bir maskeleme kuralı (SQL Server DDM, Oracle Data Redaction, PostgreSQL Anonymizer, maskeli view) veritabanı kataloğunda bulunamadığında alarm üretir; kural geri yüklenene ya da QubeSight'tan geri alınana kadar açık kalır."
+ ],
+ "masking-exemption-granted": [
+  "Maskeleme yapılan bir veritabanında yeni bir kullanıcıya ya da role maskesiz görme yetkisi (UNMASK, EXEMPT REDACTION POLICY, anon'da etiketsiz rol, tabloya doğrudan SELECT) verildiğinde alarm üretir."
+ ],
+ "masking-live-change": [
+  "Aktivite loglarında maskeyi kaldıran ya da değiştiren (DROP MASKED, DBMS_REDACT.DROP/ALTER_POLICY, SECURITY LABEL FOR anon) ya da maskesiz görme yetkisi veren (GRANT UNMASK, EXEMPT REDACTION POLICY) bir komut görüldüğünde, periyodik katalog okumasını beklemeden alarm üretir."
+ ],
+ "noise-burst": [
+  "Bir aktivite demeti (DB kullanıcısı + istemci IP + kaynak program) birkaç dakika içinde eşiğin ve kendi taban çizgisinin çok üstünde SQL olayı yazdığında alarm üretir. Ayara göre ya öneri açılır ve bildirimde \"Guardium'da ignore et / QubeSight'ta özetle\" düğmeleri gelir, ya da QubeSight özetlemesi süreli olarak otomatik açılır ve patlama bitince kapanır (Guardium'a dokunulmaz). Eşikler ve tetikleme: Boru Hattı → Gürültü yönetimi → Ayarlar."
+ ],
+ "priv-change": [
+  "Veritabanında yetki verme/alma ya da hesap oluşturma komutu çalıştırıldığında alarm üretir."
+ ],
+ "sensitive-ddl": [
+  "Hassas bir tabloda CREATE/ALTER/DROP gibi şema değişikliği yapıldığında alarm üretir."
+ ],
+ "sensitive-delete": [
+  "Hassas olarak sınıflandırılmış bir tabloda silme ya da TRUNCATE komutu çalıştırıldığında alarm üretir."
+ ],
+ "sensitive-insert": [
+  "Hassas bir tabloya yeni kayıt eklendiğinde alarm üretir."
+ ],
+ "sensitive-mass-read": [
+  "Bir kullanıcı kısa sürede çok sayıda hassas nesne okuması yaptığında (olası veri sızdırma) alarm üretir."
+ ],
+ "sensitive-off-hours": [
+  "Hassas nesnelere mesai saatleri (varsayılan 08:00-19:00, hafta içi) dışında erişildiğinde alarm üretir."
+ ],
+ "sensitive-read": [
+  "Hesap dizininde gerçek bir kişiye eşlenmiş bir hesap (uygulama/servis hesabı değil) orta ve üstü düzeyde hassas bir nesneyi 60 dakika içinde en az 3 kez okuduğunda alarm üretir. Kişi + nesne başına günde en çok bir alarm, kural başına günde en çok 50 yeni alarm; uygulama hesabı olarak işaretlenen ve Guardium'da ignore edilen hesaplar alarm üretmez. Varsayılan olarak devre dışıdır."
+ ],
+ "sensitive-update": [
+  "Hassas bir tabloda veri güncelleme (UPDATE/MERGE) yapıldığında alarm üretir."
+ ],
+ "source-cluster-failover": [
+  "Bir kaynak kümesinin etkin üyesi değiştiğinde (önceki üye art arda 2 değerlendirmede etkin değilse) bilgi amaçlı düşük önemli olay üretir; 24 saatte kendiliğinden kapanır. Bildirim varsayılan olarak devre dışıdır (kural parametresi)."
+ ],
+ "source-silence": [
+  "Bir veritabanı sunucusundan beklenen log akışı kesildiğinde (kendi geçmiş ritmine göre) alarm üretir; denetimin kapatıldığı ya da toplayıcının koptuğu durumları yakalar.",
+  "Bir veritabanı sunucusundan beklenen log akışı kesildiğinde (kendi geçmiş ritmine göre) alarm üretir; denetimin kapatıldığı ya da toplayıcının koptuğu durumları yakalar. Kendi sunucusundaki denetim kaynaklarında (PostgreSQL, MySQL ailesi…) sunucunun kendi kayıtları da (ör. Percona Ping) sayılır: en az 24 saattir izlenen kaynak, kendi ritminin 6 katı (en az 15 dk) boyunca hiç kayıt göndermezse \"Denetim kaydı durdu\" alarmı üretilir."
+ ],
+ "sqli-command": [
+  "SQL üzerinden işletim sistemi komutu çalıştırma ya da dosyaya yazma (xp_cmdshell, INTO OUTFILE …) görüldüğünde alarm üretir."
+ ],
+ "sqli-data": [
+  "Enjeksiyonun tipik UNION SELECT biçimi, sürüm/kullanıcı sızdırma, LOAD_FILE ya da OPENROWSET görüldüğünde alarm üretir."
+ ],
+ "sqli-exploitation": [
+  "Totoloji (OR 1=1), kimlik doğrulama atlatma ya da yığılmış sorgu kalıbı içeren her SQL ifadesinde alarm üretir (Güvenlik panosu → SQL Enjeksiyonu - İstismar ile aynı tanım)."
+ ],
+ "sqli-probing": [
+  "Aynı kullanıcı ve istemciden 10 dakika içinde en az 5 enjeksiyon keşfi (hata üreten meta veri sorgusu, tırnak kırma) görüldüğünde alarm üretir."
+ ],
+ "sqli-side-channel": [
+  "Aynı kullanıcı ve istemciden 10 dakika içinde en az 3 SLEEP / BENCHMARK / WAITFOR DELAY / pg_sleep kalıbı görüldüğünde alarm üretir."
+ ],
+ "sqli-then-tampering": [
+  "Bir kullanıcı ve istemci SQL enjeksiyonu tespitinden sonraki 10 dakika içinde koşulsuz UPDATE/DELETE, TRUNCATE ya da kalıcı DROP çalıştırdığında alarm üretir (saldırı zincirinin bir sonraki adımı)."
+ ]
+}

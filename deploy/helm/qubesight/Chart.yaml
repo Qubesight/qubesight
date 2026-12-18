@@ -1,0 +1,17 @@
+apiVersion: v2
+name: qubesight
+description: Agentless Data Activity Monitoring and Compliance Platform
+type: application
+version: 1.0.0
+appVersion: "2.0.141"
+keywords:
+  - dam
+  - database-security
+  - compliance
+  - audit
+  - guardium
+  - clickhouse
+home: https://qubesight.com
+maintainers:
+  - name: Qubesight Engineering
+    email: engineering@qubesight.com

@@ -1,0 +1,49 @@
+tags:
+  - name: License end warnings
+    description: |
+      Warnings before a licence or timed Enterprise period ends (2.0.140). When it ends, the Event Hub, Kinesis/DAS and CloudWatch Logs readers pause
+      without loss, but only inside each source's own retention. The platform alert kind `health_license_end` (rule `health-license-end`) warns 7 days and
+      1 day before the end and at the pause, naming every enabled cloud source, its retention and the moment data loss starts; this endpoint gives the
+      same facts to the licence screen and the pipeline view. No alert is raised when no cloud source is configured.
+paths:
+  /api/v1/license/end-warnings:
+    get:
+      tags: [License end warnings]
+      operationId: licenseEndWarnings
+      summary: Licence-end state and the cloud sources at risk
+      description: |
+        Roles - any signed-in account (Community route; the answer is empty on an install that never had an Enterprise entitlement). `kind` is
+        `licence` (the end is expiry plus grace), `period` (a timed marketplace period) or `none`. `phase` is `none`, `before_7d`, `before_1d` or
+        `paused` (the end passed and Enterprise is off). `sources` lists the enabled Kinesis, CloudWatch Logs and Event Hub integrations.
+        `retention_hours` 0 means the source keeps events without expiry. `retention_source` is `read` (asked the source with the integration's own
+        credentials: Kinesis DescribeStreamSummary, CloudWatch Logs DescribeLogGroups) or `assumed` (documented default: Kinesis 24 h, Event Hub 24 h,
+        CloudWatch no expiry); when the read was refused `missing_permission` names the permission (Event Hub retention cannot be read through the
+        Kafka endpoint: it names the Azure Resource Manager permission). `paused_since` comes from the worker pause list; `loss_starts_at` is the pause
+        moment (or, before the pause, the end) plus the retention. Reads are cached for 6 hours (30 minutes after a failure) and time-boxed to 5 seconds.
+        `alert_active` is true while a `health_license_end` alert is open. No side effects.
+      responses:
+        '200':
+          description: The state.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ends_at: {type: string, format: date-time, nullable: true}
+                  kind: {type: string, enum: [licence, period, none]}
+                  phase: {type: string, enum: [none, before_7d, before_1d, paused]}
+                  alert_active: {type: boolean}
+                  sources:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        kind: {type: string, enum: [kinesis, cloudwatch, eventhub]}
+                        label: {type: string, description: 'Source label, e.g. kinesis:<name>.'}
+                        retention_hours: {type: integer}
+                        retention_source: {type: string, enum: [read, assumed]}
+                        missing_permission: {type: string}
+                        paused_since: {type: string, format: date-time, nullable: true}
+                        loss_starts_at: {type: string, format: date-time, nullable: true}
+        '401':
+          $ref: '#/components/responses/Unauthorized'

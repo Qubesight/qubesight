@@ -1,0 +1,26 @@
+<clickhouse>
+    <!-- Local cold tier (default). The init.sql tables use `storage_policy = 'tiered_s3_storage'` and
+         `TTL ... TO VOLUME 'cold'`; the policy name is the same so that it stays compatible with the schema, but the cold volume sits on a
+         second local disk instead of S3 (docker-compose.yml: CLICKHOUSE_COLD_DIR -> /var/lib/clickhouse_cold; you can attach it to a cheap/large
+         disk). Choose storage.xml for the MinIO/S3 cold tier (CLICKHOUSE_STORAGE_CONFIG). -->
+    <storage_configuration>
+        <disks>
+            <cold_local>
+                <path>/var/lib/clickhouse_cold/</path>
+            </cold_local>
+        </disks>
+        <policies>
+            <tiered_s3_storage>
+                <volumes>
+                    <hot>
+                        <disk>default</disk>
+                    </hot>
+                    <cold>
+                        <disk>cold_local</disk>
+                    </cold>
+                </volumes>
+                <move_factor>0.2</move_factor>
+            </tiered_s3_storage>
+        </policies>
+    </storage_configuration>
+</clickhouse>

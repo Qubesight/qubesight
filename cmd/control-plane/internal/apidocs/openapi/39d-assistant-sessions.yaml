@@ -1,0 +1,115 @@
+tags:
+  - name: Assistant sessions
+    description: |
+      The Assistant page (since 2.0.98) keeps each user's conversations on the server, like the history column of a chat assistant: the
+      left column lists the caller's sessions, a session opens with its full history and continues with POST /api/v1/analysis/chat
+      (`session_id`). Sessions are private: every query is filtered to the signed-in user, so an administrator or auditor cannot read
+      another user's conversations through these endpoints (the questions are in the self-audit log, `assistant_chat_question`).
+      Deleting a session removes the session and its messages permanently; audit records are never deleted or changed. Sessions are kept
+      until the user deletes them. Confirmation tokens of proposed changes are never stored; a stored answer keeps only the proposal id
+      and summary. PostgreSQL tables `assistant_sessions` and `assistant_messages` (migration 072).
+paths:
+  /api/v1/assistant/sessions:
+    get:
+      tags: [Assistant sessions]
+      operationId: listAssistantSessions
+      summary: The caller's chat sessions
+      description: |
+        The caller's sessions, most recently used first (at most 200): id, title (from the first question), created and updated time and
+        message count. Roles: admin, analyst, dba, auditor (each sees only their own). Capability: `analytics`. No side effects.
+      responses:
+        '200':
+          description: Sessions.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sessions:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AssistantSession'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          description: The metadata database is unavailable.
+  /api/v1/assistant/sessions/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string}
+        description: Session id.
+    get:
+      tags: [Assistant sessions]
+      operationId: getAssistantSession
+      summary: One session with its messages
+      description: |
+        The session and all its messages in order. User messages carry the question; assistant messages carry the answer text and in
+        `meta` the answer object (verdict, report links, model, usage), the tool steps, proposal summaries (no confirmation tokens) or
+        the error. Only the caller's own session (404 otherwise). Roles: admin, analyst, dba, auditor. Capability: `analytics`. No side
+        effects.
+      responses:
+        '200':
+          description: Session and messages.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session:
+                    $ref: '#/components/schemas/AssistantSession'
+                  messages:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: integer}
+                        role: {type: string, enum: [user, assistant]}
+                        content: {type: string}
+                        meta: {type: object}
+                        created_at: {type: string, format: date-time}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No such session for the caller.
+    delete:
+      tags: [Assistant sessions]
+      operationId: deleteAssistantSession
+      summary: Delete one of the caller's sessions
+      description: |
+        Permanently deletes the session and its messages. Only the caller's own session (404 otherwise). Audit records are not deleted.
+        Roles: admin, analyst, dba, auditor (an auditor can delete their own conversations). Capability: `analytics`. Side effects:
+        deletes the session; writes an `assistant_session_delete` self-audit record (session id, masked title, message count).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Deleted.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: {type: boolean}
+                  id: {type: string}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No such session for the caller.
+components:
+  schemas:
+    AssistantSession:
+      type: object
+      properties:
+        id: {type: string}
+        title: {type: string}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        messages: {type: integer}

@@ -1,0 +1,2869 @@
+[
+ {
+  "input": {
+   "eps": 500,
+   "path": "syslog",
+   "sql_mix": "simple"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 208.0,
+    "cold_years": 5,
+    "per_day_bytes": 8985600000.0,
+    "total_bytes": 20208375795712.0,
+    "witness_vs_node_factor": 47.98,
+    "year_bytes": 3936337045094.0
+   },
+   "capacity_eps": 3500,
+   "clickhouse": {
+    "bytes_per_event": 260,
+    "cpu_ingest_avg": 0.16,
+    "cpu_ingest_peak": 1.0,
+    "cpu_min": 2.0,
+    "cpu_recommended": 6.0,
+    "disk_per_day_bytes": 11232000000.0,
+    "disk_total_bytes": 421200000000.0,
+    "ram_ingest_gib": 1.2,
+    "ram_min_gib": 2,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "ölçüldü",
+   "env": {
+    "CLICKHOUSE_CPUS": "6.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "VECTOR_CPUS": "0.5",
+    "VECTOR_MEMORY": "512M",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "1G"
+   },
+   "host_min": {
+    "cpu": 5.5,
+    "ram_gib": 6.25
+   },
+   "host_total": {
+    "cpu": 10.5,
+    "ram_gib": 19.25
+   },
+   "redpanda": {
+    "buffer_bytes": 23587200000.0,
+    "bytes_per_event": 546.0,
+    "compression": "lz4",
+    "cpu": 1.0,
+    "cpu_avg": 0.09,
+    "event_bytes": 2600,
+    "per_day_bytes": 23587200000.0,
+    "smp": 1
+   },
+   "vector": {
+    "cpu_limit_each": 2.0,
+    "cpu_reserve": 0.5,
+    "cpu_usage": 0.19,
+    "instances": 1,
+    "raw_intake_cpu": 0.01
+   },
+   "worker": {
+    "capacity_eps": 8000,
+    "cpu_each": 1.0,
+    "partitions": 1,
+    "per_worker_eps": 8000,
+    "ram_gib_each": 1.0,
+    "replicas": 1
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 1000,
+   "path": "syslog",
+   "sql_mix": "simple"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 208.0,
+    "cold_years": 5,
+    "per_day_bytes": 17971200000.0,
+    "total_bytes": 40402792947712.0,
+    "witness_vs_node_factor": 47.96,
+    "year_bytes": 7872029845094.0
+   },
+   "capacity_eps": 3500,
+   "clickhouse": {
+    "bytes_per_event": 260,
+    "cpu_ingest_avg": 0.22,
+    "cpu_ingest_peak": 1.0,
+    "cpu_min": 2.0,
+    "cpu_recommended": 6.0,
+    "disk_per_day_bytes": 22464000000.0,
+    "disk_total_bytes": 842400000000.0,
+    "ram_ingest_gib": 1.3,
+    "ram_min_gib": 2,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "ölçüldü",
+   "env": {
+    "CLICKHOUSE_CPUS": "6.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "VECTOR_CPUS": "1.0",
+    "VECTOR_MEMORY": "512M",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "1G"
+   },
+   "host_min": {
+    "cpu": 6.0,
+    "ram_gib": 6.25
+   },
+   "host_total": {
+    "cpu": 11.0,
+    "ram_gib": 19.25
+   },
+   "redpanda": {
+    "buffer_bytes": 47174400000.0,
+    "bytes_per_event": 546.0,
+    "compression": "lz4",
+    "cpu": 1.0,
+    "cpu_avg": 0.1,
+    "event_bytes": 2600,
+    "per_day_bytes": 47174400000.0,
+    "smp": 1
+   },
+   "vector": {
+    "cpu_limit_each": 2.0,
+    "cpu_reserve": 1.0,
+    "cpu_usage": 0.38,
+    "instances": 1,
+    "raw_intake_cpu": 0.02
+   },
+   "worker": {
+    "capacity_eps": 8000,
+    "cpu_each": 1.0,
+    "partitions": 1,
+    "per_worker_eps": 8000,
+    "ram_gib_each": 1.0,
+    "replicas": 1
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 2000,
+   "path": "syslog",
+   "sql_mix": "simple"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 208.0,
+    "cold_years": 5,
+    "per_day_bytes": 35942400000.0,
+    "total_bytes": 80791627251712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 15743415445094.0
+   },
+   "capacity_eps": 3500,
+   "clickhouse": {
+    "bytes_per_event": 260,
+    "cpu_ingest_avg": 0.34,
+    "cpu_ingest_peak": 1.0,
+    "cpu_min": 2.0,
+    "cpu_recommended": 6.0,
+    "disk_per_day_bytes": 44928000000.0,
+    "disk_total_bytes": 1684800000000.0,
+    "ram_ingest_gib": 1.4,
+    "ram_min_gib": 2,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "ölçüldü",
+   "env": {
+    "CLICKHOUSE_CPUS": "6.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "VECTOR_CPUS": "1.5",
+    "VECTOR_MEMORY": "512M",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "1G"
+   },
+   "host_min": {
+    "cpu": 6.5,
+    "ram_gib": 6.25
+   },
+   "host_total": {
+    "cpu": 11.5,
+    "ram_gib": 19.25
+   },
+   "redpanda": {
+    "buffer_bytes": 94348800000.0,
+    "bytes_per_event": 546.0,
+    "compression": "lz4",
+    "cpu": 1.0,
+    "cpu_avg": 0.11,
+    "event_bytes": 2600,
+    "per_day_bytes": 94348800000.0,
+    "smp": 1
+   },
+   "vector": {
+    "cpu_limit_each": 2.0,
+    "cpu_reserve": 1.5,
+    "cpu_usage": 0.76,
+    "instances": 1,
+    "raw_intake_cpu": 0.04
+   },
+   "worker": {
+    "capacity_eps": 8000,
+    "cpu_each": 1.0,
+    "partitions": 1,
+    "per_worker_eps": 8000,
+    "ram_gib_each": 1.0,
+    "replicas": 1
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 3500,
+   "path": "syslog",
+   "sql_mix": "simple"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 208.0,
+    "cold_years": 5,
+    "per_day_bytes": 62899200000.0,
+    "total_bytes": 141374878707712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 27550493845094.0
+   },
+   "capacity_eps": 7000,
+   "clickhouse": {
+    "bytes_per_event": 260,
+    "cpu_ingest_avg": 0.52,
+    "cpu_ingest_peak": 1.04,
+    "cpu_min": 2.0,
+    "cpu_recommended": 6.0,
+    "disk_per_day_bytes": 78624000000.0,
+    "disk_total_bytes": 2948400000000.0,
+    "ram_ingest_gib": 1.6,
+    "ram_min_gib": 2,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "ölçüldü",
+   "env": {
+    "CLICKHOUSE_CPUS": "6.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "VECTOR_CPUS": "1.0",
+    "VECTOR_MEMORY": "512M",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "1G"
+   },
+   "host_min": {
+    "cpu": 7.0,
+    "ram_gib": 6.5
+   },
+   "host_total": {
+    "cpu": 12.0,
+    "ram_gib": 19.5
+   },
+   "redpanda": {
+    "buffer_bytes": 165110400000.0,
+    "bytes_per_event": 546.0,
+    "compression": "lz4",
+    "cpu": 1.0,
+    "cpu_avg": 0.13,
+    "event_bytes": 2600,
+    "per_day_bytes": 165110400000.0,
+    "smp": 1
+   },
+   "vector": {
+    "cpu_limit_each": 2.0,
+    "cpu_reserve": 2.0,
+    "cpu_usage": 1.33,
+    "instances": 2,
+    "raw_intake_cpu": 0.08
+   },
+   "worker": {
+    "capacity_eps": 8000,
+    "cpu_each": 1.0,
+    "partitions": 1,
+    "per_worker_eps": 8000,
+    "ram_gib_each": 1.0,
+    "replicas": 1
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 5000,
+   "path": "syslog",
+   "sql_mix": "simple"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 208.0,
+    "cold_years": 5,
+    "per_day_bytes": 89856000000.0,
+    "total_bytes": 201958130163712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 39357572245094.0
+   },
+   "capacity_eps": 8000,
+   "clickhouse": {
+    "bytes_per_event": 260,
+    "cpu_ingest_avg": 0.7,
+    "cpu_ingest_peak": 1.4,
+    "cpu_min": 2.0,
+    "cpu_recommended": 6.0,
+    "disk_per_day_bytes": 112320000000.0,
+    "disk_total_bytes": 4212000000000.0,
+    "ram_ingest_gib": 1.7,
+    "ram_min_gib": 2,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "uzatma",
+   "env": {
+    "CLICKHOUSE_CPUS": "6.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "VECTOR_CPUS": "1.0",
+    "VECTOR_MEMORY": "512M",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "1G"
+   },
+   "host_min": {
+    "cpu": 8.0,
+    "ram_gib": 6.75
+   },
+   "host_total": {
+    "cpu": 13.0,
+    "ram_gib": 19.75
+   },
+   "redpanda": {
+    "buffer_bytes": 235872000000.0,
+    "bytes_per_event": 546.0,
+    "compression": "lz4",
+    "cpu": 1.0,
+    "cpu_avg": 0.15,
+    "event_bytes": 2600,
+    "per_day_bytes": 235872000000.0,
+    "smp": 1
+   },
+   "vector": {
+    "cpu_limit_each": 2.0,
+    "cpu_reserve": 3.0,
+    "cpu_usage": 1.9,
+    "instances": 3,
+    "raw_intake_cpu": 0.11
+   },
+   "worker": {
+    "capacity_eps": 8000,
+    "cpu_each": 1.0,
+    "partitions": 1,
+    "per_worker_eps": 8000,
+    "ram_gib_each": 1.0,
+    "replicas": 1
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 7000,
+   "path": "syslog",
+   "sql_mix": "simple"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 208.0,
+    "cold_years": 5,
+    "per_day_bytes": 125798400000.0,
+    "total_bytes": 282735798771712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 55100343445094.0
+   },
+   "capacity_eps": 10500,
+   "clickhouse": {
+    "bytes_per_event": 260,
+    "cpu_ingest_avg": 0.94,
+    "cpu_ingest_peak": 1.88,
+    "cpu_min": 2.0,
+    "cpu_recommended": 6.0,
+    "disk_per_day_bytes": 157248000000.0,
+    "disk_total_bytes": 5896800000000.0,
+    "ram_ingest_gib": 1.9,
+    "ram_min_gib": 2,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "uzatma",
+   "env": {
+    "CLICKHOUSE_CPUS": "6.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "VECTOR_CPUS": "1.5",
+    "VECTOR_MEMORY": "512M",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "1G"
+   },
+   "host_min": {
+    "cpu": 10.0,
+    "ram_gib": 7.75
+   },
+   "host_total": {
+    "cpu": 15.0,
+    "ram_gib": 20.75
+   },
+   "redpanda": {
+    "buffer_bytes": 330220800000.0,
+    "bytes_per_event": 546.0,
+    "compression": "lz4",
+    "cpu": 1.0,
+    "cpu_avg": 0.18,
+    "event_bytes": 2600,
+    "per_day_bytes": 330220800000.0,
+    "smp": 1
+   },
+   "vector": {
+    "cpu_limit_each": 2.0,
+    "cpu_reserve": 4.0,
+    "cpu_usage": 2.66,
+    "instances": 3,
+    "raw_intake_cpu": 0.16
+   },
+   "worker": {
+    "capacity_eps": 15040.0,
+    "cpu_each": 1.0,
+    "partitions": 4,
+    "per_worker_eps": 8000,
+    "ram_gib_each": 1.0,
+    "replicas": 2
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 10000,
+   "path": "syslog",
+   "sql_mix": "simple"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 208.0,
+    "cold_years": 5,
+    "per_day_bytes": 179712000000.0,
+    "total_bytes": 403902301683712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 78714500245094.0
+   },
+   "capacity_eps": 15040.0,
+   "clickhouse": {
+    "bytes_per_event": 260,
+    "cpu_ingest_avg": 1.3,
+    "cpu_ingest_peak": 2.6,
+    "cpu_min": 3.0,
+    "cpu_recommended": 7.0,
+    "disk_per_day_bytes": 224640000000.0,
+    "disk_total_bytes": 8424000000000.0,
+    "ram_ingest_gib": 2.2,
+    "ram_min_gib": 4,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "uzatma",
+   "env": {
+    "CLICKHOUSE_CPUS": "7.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "VECTOR_CPUS": "1.5",
+    "VECTOR_MEMORY": "512M",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "1G"
+   },
+   "host_min": {
+    "cpu": 12.5,
+    "ram_gib": 10.25
+   },
+   "host_total": {
+    "cpu": 17.5,
+    "ram_gib": 21.25
+   },
+   "redpanda": {
+    "buffer_bytes": 471744000000.0,
+    "bytes_per_event": 546.0,
+    "compression": "lz4",
+    "cpu": 1.0,
+    "cpu_avg": 0.23,
+    "event_bytes": 2600,
+    "per_day_bytes": 471744000000.0,
+    "smp": 1
+   },
+   "vector": {
+    "cpu_limit_each": 2.0,
+    "cpu_reserve": 5.5,
+    "cpu_usage": 3.8,
+    "instances": 5,
+    "raw_intake_cpu": 0.22
+   },
+   "worker": {
+    "capacity_eps": 15040.0,
+    "cpu_each": 1.0,
+    "partitions": 4,
+    "per_worker_eps": 8000,
+    "ram_gib_each": 1.0,
+    "replicas": 2
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 20000,
+   "path": "syslog",
+   "sql_mix": "simple"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 208.0,
+    "cold_years": 5,
+    "per_day_bytes": 359424000000.0,
+    "total_bytes": 807790644723712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 157428356245094.0
+   },
+   "capacity_eps": 30080.0,
+   "clickhouse": {
+    "bytes_per_event": 260,
+    "cpu_ingest_avg": 2.5,
+    "cpu_ingest_peak": 5.0,
+    "cpu_min": 5.0,
+    "cpu_recommended": 9.0,
+    "disk_per_day_bytes": 449280000000.0,
+    "disk_total_bytes": 16848000000000.0,
+    "ram_ingest_gib": 3.2,
+    "ram_min_gib": 4,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "uzatma",
+   "env": {
+    "CLICKHOUSE_CPUS": "9.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "VECTOR_CPUS": "1.5",
+    "VECTOR_MEMORY": "512M",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "1G"
+   },
+   "host_min": {
+    "cpu": 22.0,
+    "ram_gib": 13.25
+   },
+   "host_total": {
+    "cpu": 27.0,
+    "ram_gib": 24.25
+   },
+   "redpanda": {
+    "buffer_bytes": 943488000000.0,
+    "bytes_per_event": 546.0,
+    "compression": "lz4",
+    "cpu": 1.0,
+    "cpu_avg": 0.38,
+    "event_bytes": 2600,
+    "per_day_bytes": 943488000000.0,
+    "smp": 1
+   },
+   "vector": {
+    "cpu_limit_each": 2.0,
+    "cpu_reserve": 11.0,
+    "cpu_usage": 7.6,
+    "instances": 9,
+    "raw_intake_cpu": 0.44
+   },
+   "worker": {
+    "capacity_eps": 30080.0,
+    "cpu_each": 1.0,
+    "partitions": 8,
+    "per_worker_eps": 8000,
+    "ram_gib_each": 1.0,
+    "replicas": 4
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 50000,
+   "path": "syslog",
+   "sql_mix": "simple"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 208.0,
+    "cold_years": 5,
+    "per_day_bytes": 898560000000.0,
+    "total_bytes": 2019455673843712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 393569924245094.0
+   },
+   "capacity_eps": 73500,
+   "clickhouse": {
+    "bytes_per_event": 260,
+    "cpu_ingest_avg": 6.1,
+    "cpu_ingest_peak": 12.2,
+    "cpu_min": 13.0,
+    "cpu_recommended": 17.0,
+    "disk_per_day_bytes": 1123200000000.0,
+    "disk_total_bytes": 42120000000000.0,
+    "ram_ingest_gib": 6.2,
+    "ram_min_gib": 8,
+    "ram_recommended_gib": 16
+   },
+   "confidence": "uzatma",
+   "env": {
+    "CLICKHOUSE_CPUS": "17.0",
+    "CLICKHOUSE_MEMORY": "16G",
+    "VECTOR_CPUS": "1.5",
+    "VECTOR_MEMORY": "512M",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "1G"
+   },
+   "host_min": {
+    "cpu": 52.5,
+    "ram_gib": 26.25
+   },
+   "host_total": {
+    "cpu": 57.5,
+    "ram_gib": 37.25
+   },
+   "redpanda": {
+    "buffer_bytes": 2358720000000.0,
+    "bytes_per_event": 546.0,
+    "compression": "lz4",
+    "cpu": 1.0,
+    "cpu_avg": 0.83,
+    "event_bytes": 2600,
+    "per_day_bytes": 2358720000000.0,
+    "smp": 2
+   },
+   "vector": {
+    "cpu_limit_each": 2.0,
+    "cpu_reserve": 27.5,
+    "cpu_usage": 19.0,
+    "instances": 21,
+    "raw_intake_cpu": 1.11
+   },
+   "worker": {
+    "capacity_eps": 75200.0,
+    "cpu_each": 1.0,
+    "partitions": 20,
+    "per_worker_eps": 8000,
+    "ram_gib_each": 1.0,
+    "replicas": 10
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 500,
+   "path": "syslog",
+   "sql_mix": "heavy"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 612.0,
+    "cold_years": 5,
+    "per_day_bytes": 26438400000.0,
+    "total_bytes": 59432147571712.0,
+    "witness_vs_node_factor": 47.96,
+    "year_bytes": 11580663445094.0
+   },
+   "capacity_eps": 3300,
+   "clickhouse": {
+    "bytes_per_event": 765,
+    "cpu_ingest_avg": 0.23,
+    "cpu_ingest_peak": 1.0,
+    "cpu_min": 2.0,
+    "cpu_recommended": 6.0,
+    "disk_per_day_bytes": 33048000000.0,
+    "disk_total_bytes": 1239300000000.0,
+    "ram_ingest_gib": 1.2,
+    "ram_min_gib": 2,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "ölçüldü",
+   "env": {
+    "CLICKHOUSE_CPUS": "6.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "VECTOR_CPUS": "0.5",
+    "VECTOR_MEMORY": "512M",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "2G"
+   },
+   "host_min": {
+    "cpu": 5.5,
+    "ram_gib": 7.25
+   },
+   "host_total": {
+    "cpu": 10.5,
+    "ram_gib": 20.25
+   },
+   "redpanda": {
+    "buffer_bytes": 34473600000.0,
+    "bytes_per_event": 798.0,
+    "compression": "lz4",
+    "cpu": 1.0,
+    "cpu_avg": 0.09,
+    "event_bytes": 3800,
+    "per_day_bytes": 34473600000.0,
+    "smp": 1
+   },
+   "vector": {
+    "cpu_limit_each": 2.0,
+    "cpu_reserve": 0.5,
+    "cpu_usage": 0.19,
+    "instances": 1,
+    "raw_intake_cpu": 0.01
+   },
+   "worker": {
+    "capacity_eps": 3300,
+    "cpu_each": 1.0,
+    "partitions": 1,
+    "per_worker_eps": 3300,
+    "ram_gib_each": 2.0,
+    "replicas": 1
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 1000,
+   "path": "syslog",
+   "sql_mix": "heavy"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 612.0,
+    "cold_years": 5,
+    "per_day_bytes": 52876800000.0,
+    "total_bytes": 118850336499712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 23160682645094.0
+   },
+   "capacity_eps": 3300,
+   "clickhouse": {
+    "bytes_per_event": 765,
+    "cpu_ingest_avg": 0.35,
+    "cpu_ingest_peak": 1.0,
+    "cpu_min": 2.0,
+    "cpu_recommended": 6.0,
+    "disk_per_day_bytes": 66096000000.0,
+    "disk_total_bytes": 2478600000000.0,
+    "ram_ingest_gib": 1.3,
+    "ram_min_gib": 2,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "ölçüldü",
+   "env": {
+    "CLICKHOUSE_CPUS": "6.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "VECTOR_CPUS": "1.0",
+    "VECTOR_MEMORY": "512M",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "2G"
+   },
+   "host_min": {
+    "cpu": 6.0,
+    "ram_gib": 7.25
+   },
+   "host_total": {
+    "cpu": 11.0,
+    "ram_gib": 20.25
+   },
+   "redpanda": {
+    "buffer_bytes": 68947200000.0,
+    "bytes_per_event": 798.0,
+    "compression": "lz4",
+    "cpu": 1.0,
+    "cpu_avg": 0.1,
+    "event_bytes": 3800,
+    "per_day_bytes": 68947200000.0,
+    "smp": 1
+   },
+   "vector": {
+    "cpu_limit_each": 2.0,
+    "cpu_reserve": 1.0,
+    "cpu_usage": 0.38,
+    "instances": 1,
+    "raw_intake_cpu": 0.02
+   },
+   "worker": {
+    "capacity_eps": 3300,
+    "cpu_each": 1.0,
+    "partitions": 1,
+    "per_worker_eps": 3300,
+    "ram_gib_each": 2.0,
+    "replicas": 1
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 2000,
+   "path": "syslog",
+   "sql_mix": "heavy"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 612.0,
+    "cold_years": 5,
+    "per_day_bytes": 105753600000.0,
+    "total_bytes": 237686714355712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 46320721045094.0
+   },
+   "capacity_eps": 3300,
+   "clickhouse": {
+    "bytes_per_event": 765,
+    "cpu_ingest_avg": 0.6,
+    "cpu_ingest_peak": 1.2,
+    "cpu_min": 2.0,
+    "cpu_recommended": 6.0,
+    "disk_per_day_bytes": 132192000000.0,
+    "disk_total_bytes": 4957200000000.0,
+    "ram_ingest_gib": 1.4,
+    "ram_min_gib": 2,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "ölçüldü",
+   "env": {
+    "CLICKHOUSE_CPUS": "6.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "VECTOR_CPUS": "1.5",
+    "VECTOR_MEMORY": "512M",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "2G"
+   },
+   "host_min": {
+    "cpu": 6.5,
+    "ram_gib": 7.25
+   },
+   "host_total": {
+    "cpu": 11.5,
+    "ram_gib": 20.25
+   },
+   "redpanda": {
+    "buffer_bytes": 137894400000.0,
+    "bytes_per_event": 798.0,
+    "compression": "lz4",
+    "cpu": 1.0,
+    "cpu_avg": 0.11,
+    "event_bytes": 3800,
+    "per_day_bytes": 137894400000.0,
+    "smp": 1
+   },
+   "vector": {
+    "cpu_limit_each": 2.0,
+    "cpu_reserve": 1.5,
+    "cpu_usage": 0.76,
+    "instances": 1,
+    "raw_intake_cpu": 0.04
+   },
+   "worker": {
+    "capacity_eps": 3300,
+    "cpu_each": 1.0,
+    "partitions": 1,
+    "per_worker_eps": 3300,
+    "ram_gib_each": 2.0,
+    "replicas": 1
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 3500,
+   "path": "syslog",
+   "sql_mix": "heavy"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 612.0,
+    "cold_years": 5,
+    "per_day_bytes": 185068800000.0,
+    "total_bytes": 415941281139712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 81060778645094.0
+   },
+   "capacity_eps": 6204.0,
+   "clickhouse": {
+    "bytes_per_event": 765,
+    "cpu_ingest_avg": 0.97,
+    "cpu_ingest_peak": 1.95,
+    "cpu_min": 2.0,
+    "cpu_recommended": 6.0,
+    "disk_per_day_bytes": 231336000000.0,
+    "disk_total_bytes": 8675100000000.0,
+    "ram_ingest_gib": 1.6,
+    "ram_min_gib": 2,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "uzatma",
+   "env": {
+    "CLICKHOUSE_CPUS": "6.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "VECTOR_CPUS": "1.0",
+    "VECTOR_MEMORY": "512M",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "2G"
+   },
+   "host_min": {
+    "cpu": 8.0,
+    "ram_gib": 9.5
+   },
+   "host_total": {
+    "cpu": 13.0,
+    "ram_gib": 22.5
+   },
+   "redpanda": {
+    "buffer_bytes": 241315200000.0,
+    "bytes_per_event": 798.0,
+    "compression": "lz4",
+    "cpu": 1.0,
+    "cpu_avg": 0.13,
+    "event_bytes": 3800,
+    "per_day_bytes": 241315200000.0,
+    "smp": 1
+   },
+   "vector": {
+    "cpu_limit_each": 2.0,
+    "cpu_reserve": 2.0,
+    "cpu_usage": 1.33,
+    "instances": 2,
+    "raw_intake_cpu": 0.08
+   },
+   "worker": {
+    "capacity_eps": 6204.0,
+    "cpu_each": 1.0,
+    "partitions": 4,
+    "per_worker_eps": 3300,
+    "ram_gib_each": 2.0,
+    "replicas": 2
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 5000,
+   "path": "syslog",
+   "sql_mix": "heavy"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 612.0,
+    "cold_years": 5,
+    "per_day_bytes": 264384000000.0,
+    "total_bytes": 594195847923712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 115800836245094.0
+   },
+   "capacity_eps": 9306.0,
+   "clickhouse": {
+    "bytes_per_event": 765,
+    "cpu_ingest_avg": 1.35,
+    "cpu_ingest_peak": 2.7,
+    "cpu_min": 3.0,
+    "cpu_recommended": 7.0,
+    "disk_per_day_bytes": 330480000000.0,
+    "disk_total_bytes": 12393000000000.0,
+    "ram_ingest_gib": 1.7,
+    "ram_min_gib": 2,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "uzatma",
+   "env": {
+    "CLICKHOUSE_CPUS": "7.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "VECTOR_CPUS": "1.0",
+    "VECTOR_MEMORY": "512M",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "2G"
+   },
+   "host_min": {
+    "cpu": 11.0,
+    "ram_gib": 11.75
+   },
+   "host_total": {
+    "cpu": 16.0,
+    "ram_gib": 24.75
+   },
+   "redpanda": {
+    "buffer_bytes": 344736000000.0,
+    "bytes_per_event": 798.0,
+    "compression": "lz4",
+    "cpu": 1.0,
+    "cpu_avg": 0.15,
+    "event_bytes": 3800,
+    "per_day_bytes": 344736000000.0,
+    "smp": 1
+   },
+   "vector": {
+    "cpu_limit_each": 2.0,
+    "cpu_reserve": 3.0,
+    "cpu_usage": 1.9,
+    "instances": 3,
+    "raw_intake_cpu": 0.11
+   },
+   "worker": {
+    "capacity_eps": 9306.0,
+    "cpu_each": 1.0,
+    "partitions": 6,
+    "per_worker_eps": 3300,
+    "ram_gib_each": 2.0,
+    "replicas": 3
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 7000,
+   "path": "syslog",
+   "sql_mix": "heavy"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 612.0,
+    "cold_years": 5,
+    "per_day_bytes": 370137600000.0,
+    "total_bytes": 831868603635712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 162120913045094.0
+   },
+   "capacity_eps": 10500,
+   "clickhouse": {
+    "bytes_per_event": 765,
+    "cpu_ingest_avg": 1.85,
+    "cpu_ingest_peak": 3.7,
+    "cpu_min": 4.0,
+    "cpu_recommended": 8.0,
+    "disk_per_day_bytes": 462672000000.0,
+    "disk_total_bytes": 17350200000000.0,
+    "ram_ingest_gib": 1.9,
+    "ram_min_gib": 2,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "uzatma",
+   "env": {
+    "CLICKHOUSE_CPUS": "8.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "VECTOR_CPUS": "1.5",
+    "VECTOR_MEMORY": "512M",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "2G"
+   },
+   "host_min": {
+    "cpu": 14.0,
+    "ram_gib": 13.75
+   },
+   "host_total": {
+    "cpu": 19.0,
+    "ram_gib": 26.75
+   },
+   "redpanda": {
+    "buffer_bytes": 482630400000.0,
+    "bytes_per_event": 798.0,
+    "compression": "lz4",
+    "cpu": 1.0,
+    "cpu_avg": 0.18,
+    "event_bytes": 3800,
+    "per_day_bytes": 482630400000.0,
+    "smp": 1
+   },
+   "vector": {
+    "cpu_limit_each": 2.0,
+    "cpu_reserve": 4.0,
+    "cpu_usage": 2.66,
+    "instances": 3,
+    "raw_intake_cpu": 0.16
+   },
+   "worker": {
+    "capacity_eps": 12408.0,
+    "cpu_each": 1.0,
+    "partitions": 8,
+    "per_worker_eps": 3300,
+    "ram_gib_each": 2.0,
+    "replicas": 4
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 10000,
+   "path": "syslog",
+   "sql_mix": "heavy"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 612.0,
+    "cold_years": 5,
+    "per_day_bytes": 528768000000.0,
+    "total_bytes": 1188377737203712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 231601028245094.0
+   },
+   "capacity_eps": 15510.0,
+   "clickhouse": {
+    "bytes_per_event": 765,
+    "cpu_ingest_avg": 2.6,
+    "cpu_ingest_peak": 5.2,
+    "cpu_min": 6.0,
+    "cpu_recommended": 10.0,
+    "disk_per_day_bytes": 660960000000.0,
+    "disk_total_bytes": 24786000000000.0,
+    "ram_ingest_gib": 2.2,
+    "ram_min_gib": 4,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "uzatma",
+   "env": {
+    "CLICKHOUSE_CPUS": "10.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "VECTOR_CPUS": "1.5",
+    "VECTOR_MEMORY": "512M",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "2G"
+   },
+   "host_min": {
+    "cpu": 18.5,
+    "ram_gib": 18.25
+   },
+   "host_total": {
+    "cpu": 23.5,
+    "ram_gib": 29.25
+   },
+   "redpanda": {
+    "buffer_bytes": 689472000000.0,
+    "bytes_per_event": 798.0,
+    "compression": "lz4",
+    "cpu": 1.0,
+    "cpu_avg": 0.23,
+    "event_bytes": 3800,
+    "per_day_bytes": 689472000000.0,
+    "smp": 1
+   },
+   "vector": {
+    "cpu_limit_each": 2.0,
+    "cpu_reserve": 5.5,
+    "cpu_usage": 3.8,
+    "instances": 5,
+    "raw_intake_cpu": 0.22
+   },
+   "worker": {
+    "capacity_eps": 15510.0,
+    "cpu_each": 1.0,
+    "partitions": 10,
+    "per_worker_eps": 3300,
+    "ram_gib_each": 2.0,
+    "replicas": 5
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 20000,
+   "path": "syslog",
+   "sql_mix": "heavy"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 612.0,
+    "cold_years": 5,
+    "per_day_bytes": 1057536000000.0,
+    "total_bytes": 2376741515763712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 463201412245094.0
+   },
+   "capacity_eps": 31020.0,
+   "clickhouse": {
+    "bytes_per_event": 765,
+    "cpu_ingest_avg": 5.1,
+    "cpu_ingest_peak": 10.2,
+    "cpu_min": 11.0,
+    "cpu_recommended": 15.0,
+    "disk_per_day_bytes": 1321920000000.0,
+    "disk_total_bytes": 49572000000000.0,
+    "ram_ingest_gib": 3.2,
+    "ram_min_gib": 4,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "uzatma",
+   "env": {
+    "CLICKHOUSE_CPUS": "15.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "VECTOR_CPUS": "1.5",
+    "VECTOR_MEMORY": "512M",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "2G"
+   },
+   "host_min": {
+    "cpu": 34.0,
+    "ram_gib": 29.25
+   },
+   "host_total": {
+    "cpu": 39.0,
+    "ram_gib": 40.25
+   },
+   "redpanda": {
+    "buffer_bytes": 1378944000000.0,
+    "bytes_per_event": 798.0,
+    "compression": "lz4",
+    "cpu": 1.0,
+    "cpu_avg": 0.38,
+    "event_bytes": 3800,
+    "per_day_bytes": 1378944000000.0,
+    "smp": 1
+   },
+   "vector": {
+    "cpu_limit_each": 2.0,
+    "cpu_reserve": 11.0,
+    "cpu_usage": 7.6,
+    "instances": 9,
+    "raw_intake_cpu": 0.44
+   },
+   "worker": {
+    "capacity_eps": 31020.0,
+    "cpu_each": 1.0,
+    "partitions": 20,
+    "per_worker_eps": 3300,
+    "ram_gib_each": 2.0,
+    "replicas": 10
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 50000,
+   "path": "syslog",
+   "sql_mix": "heavy"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 612.0,
+    "cold_years": 5,
+    "per_day_bytes": 2643840000000.0,
+    "total_bytes": 5941832851443712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 1158002564245094.0
+   },
+   "capacity_eps": 73500,
+   "clickhouse": {
+    "bytes_per_event": 765,
+    "cpu_ingest_avg": 12.6,
+    "cpu_ingest_peak": 25.2,
+    "cpu_min": 26.0,
+    "cpu_recommended": 30.0,
+    "disk_per_day_bytes": 3304800000000.0,
+    "disk_total_bytes": 123930000000000.0,
+    "ram_ingest_gib": 6.2,
+    "ram_min_gib": 8,
+    "ram_recommended_gib": 16
+   },
+   "confidence": "uzatma",
+   "env": {
+    "CLICKHOUSE_CPUS": "30.0",
+    "CLICKHOUSE_MEMORY": "16G",
+    "VECTOR_CPUS": "1.5",
+    "VECTOR_MEMORY": "512M",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "2G"
+   },
+   "host_min": {
+    "cpu": 79.5,
+    "ram_gib": 64.25
+   },
+   "host_total": {
+    "cpu": 84.5,
+    "ram_gib": 75.25
+   },
+   "redpanda": {
+    "buffer_bytes": 3447360000000.0,
+    "bytes_per_event": 798.0,
+    "compression": "lz4",
+    "cpu": 1.0,
+    "cpu_avg": 0.83,
+    "event_bytes": 3800,
+    "per_day_bytes": 3447360000000.0,
+    "smp": 2
+   },
+   "vector": {
+    "cpu_limit_each": 2.0,
+    "cpu_reserve": 27.5,
+    "cpu_usage": 19.0,
+    "instances": 21,
+    "raw_intake_cpu": 1.11
+   },
+   "worker": {
+    "capacity_eps": 74448.0,
+    "cpu_each": 1.0,
+    "partitions": 48,
+    "per_worker_eps": 3300,
+    "ram_gib_each": 2.0,
+    "replicas": 24
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 500,
+   "path": "kafka",
+   "sql_mix": "simple"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 208.0,
+    "cold_years": 5,
+    "per_day_bytes": 8985600000.0,
+    "total_bytes": 20208375795712.0,
+    "witness_vs_node_factor": 47.98,
+    "year_bytes": 3936337045094.0
+   },
+   "capacity_eps": 8000,
+   "clickhouse": {
+    "bytes_per_event": 260,
+    "cpu_ingest_avg": 0.16,
+    "cpu_ingest_peak": 1.0,
+    "cpu_min": 2.0,
+    "cpu_recommended": 6.0,
+    "disk_per_day_bytes": 11232000000.0,
+    "disk_total_bytes": 421200000000.0,
+    "ram_ingest_gib": 1.2,
+    "ram_min_gib": 2,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "ölçüldü",
+   "env": {
+    "CLICKHOUSE_CPUS": "6.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "1G"
+   },
+   "host_min": {
+    "cpu": 5.0,
+    "ram_gib": 6.0
+   },
+   "host_total": {
+    "cpu": 10.0,
+    "ram_gib": 19.0
+   },
+   "redpanda": {
+    "buffer_bytes": 86184000000.0,
+    "bytes_per_event": 1995.0,
+    "compression": "none",
+    "cpu": 1.0,
+    "cpu_avg": 0.09,
+    "event_bytes": 1900,
+    "per_day_bytes": 86184000000.0,
+    "smp": 1
+   },
+   "vector": null,
+   "worker": {
+    "capacity_eps": 8000,
+    "cpu_each": 1.0,
+    "partitions": 1,
+    "per_worker_eps": 8000,
+    "ram_gib_each": 1.0,
+    "replicas": 1
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 1000,
+   "path": "kafka",
+   "sql_mix": "simple"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 208.0,
+    "cold_years": 5,
+    "per_day_bytes": 17971200000.0,
+    "total_bytes": 40402792947712.0,
+    "witness_vs_node_factor": 47.96,
+    "year_bytes": 7872029845094.0
+   },
+   "capacity_eps": 8000,
+   "clickhouse": {
+    "bytes_per_event": 260,
+    "cpu_ingest_avg": 0.22,
+    "cpu_ingest_peak": 1.0,
+    "cpu_min": 2.0,
+    "cpu_recommended": 6.0,
+    "disk_per_day_bytes": 22464000000.0,
+    "disk_total_bytes": 842400000000.0,
+    "ram_ingest_gib": 1.3,
+    "ram_min_gib": 2,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "ölçüldü",
+   "env": {
+    "CLICKHOUSE_CPUS": "6.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "1G"
+   },
+   "host_min": {
+    "cpu": 5.0,
+    "ram_gib": 6.0
+   },
+   "host_total": {
+    "cpu": 10.0,
+    "ram_gib": 19.0
+   },
+   "redpanda": {
+    "buffer_bytes": 172368000000.0,
+    "bytes_per_event": 1995.0,
+    "compression": "none",
+    "cpu": 1.0,
+    "cpu_avg": 0.1,
+    "event_bytes": 1900,
+    "per_day_bytes": 172368000000.0,
+    "smp": 1
+   },
+   "vector": null,
+   "worker": {
+    "capacity_eps": 8000,
+    "cpu_each": 1.0,
+    "partitions": 1,
+    "per_worker_eps": 8000,
+    "ram_gib_each": 1.0,
+    "replicas": 1
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 2000,
+   "path": "kafka",
+   "sql_mix": "simple"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 208.0,
+    "cold_years": 5,
+    "per_day_bytes": 35942400000.0,
+    "total_bytes": 80791627251712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 15743415445094.0
+   },
+   "capacity_eps": 8000,
+   "clickhouse": {
+    "bytes_per_event": 260,
+    "cpu_ingest_avg": 0.34,
+    "cpu_ingest_peak": 1.0,
+    "cpu_min": 2.0,
+    "cpu_recommended": 6.0,
+    "disk_per_day_bytes": 44928000000.0,
+    "disk_total_bytes": 1684800000000.0,
+    "ram_ingest_gib": 1.4,
+    "ram_min_gib": 2,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "ölçüldü",
+   "env": {
+    "CLICKHOUSE_CPUS": "6.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "1G"
+   },
+   "host_min": {
+    "cpu": 5.0,
+    "ram_gib": 6.0
+   },
+   "host_total": {
+    "cpu": 10.0,
+    "ram_gib": 19.0
+   },
+   "redpanda": {
+    "buffer_bytes": 344736000000.0,
+    "bytes_per_event": 1995.0,
+    "compression": "none",
+    "cpu": 1.0,
+    "cpu_avg": 0.11,
+    "event_bytes": 1900,
+    "per_day_bytes": 344736000000.0,
+    "smp": 1
+   },
+   "vector": null,
+   "worker": {
+    "capacity_eps": 8000,
+    "cpu_each": 1.0,
+    "partitions": 1,
+    "per_worker_eps": 8000,
+    "ram_gib_each": 1.0,
+    "replicas": 1
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 3500,
+   "path": "kafka",
+   "sql_mix": "simple"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 208.0,
+    "cold_years": 5,
+    "per_day_bytes": 62899200000.0,
+    "total_bytes": 141374878707712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 27550493845094.0
+   },
+   "capacity_eps": 8000,
+   "clickhouse": {
+    "bytes_per_event": 260,
+    "cpu_ingest_avg": 0.52,
+    "cpu_ingest_peak": 1.04,
+    "cpu_min": 2.0,
+    "cpu_recommended": 6.0,
+    "disk_per_day_bytes": 78624000000.0,
+    "disk_total_bytes": 2948400000000.0,
+    "ram_ingest_gib": 1.6,
+    "ram_min_gib": 2,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "ölçüldü",
+   "env": {
+    "CLICKHOUSE_CPUS": "6.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "1G"
+   },
+   "host_min": {
+    "cpu": 5.0,
+    "ram_gib": 6.0
+   },
+   "host_total": {
+    "cpu": 10.0,
+    "ram_gib": 19.0
+   },
+   "redpanda": {
+    "buffer_bytes": 603288000000.0,
+    "bytes_per_event": 1995.0,
+    "compression": "none",
+    "cpu": 1.0,
+    "cpu_avg": 0.13,
+    "event_bytes": 1900,
+    "per_day_bytes": 603288000000.0,
+    "smp": 1
+   },
+   "vector": null,
+   "worker": {
+    "capacity_eps": 8000,
+    "cpu_each": 1.0,
+    "partitions": 1,
+    "per_worker_eps": 8000,
+    "ram_gib_each": 1.0,
+    "replicas": 1
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 5000,
+   "path": "kafka",
+   "sql_mix": "simple"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 208.0,
+    "cold_years": 5,
+    "per_day_bytes": 89856000000.0,
+    "total_bytes": 201958130163712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 39357572245094.0
+   },
+   "capacity_eps": 8000,
+   "clickhouse": {
+    "bytes_per_event": 260,
+    "cpu_ingest_avg": 0.7,
+    "cpu_ingest_peak": 1.4,
+    "cpu_min": 2.0,
+    "cpu_recommended": 6.0,
+    "disk_per_day_bytes": 112320000000.0,
+    "disk_total_bytes": 4212000000000.0,
+    "ram_ingest_gib": 1.7,
+    "ram_min_gib": 2,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "ölçüldü",
+   "env": {
+    "CLICKHOUSE_CPUS": "6.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "1G"
+   },
+   "host_min": {
+    "cpu": 5.0,
+    "ram_gib": 6.0
+   },
+   "host_total": {
+    "cpu": 10.0,
+    "ram_gib": 19.0
+   },
+   "redpanda": {
+    "buffer_bytes": 861840000000.0,
+    "bytes_per_event": 1995.0,
+    "compression": "none",
+    "cpu": 1.0,
+    "cpu_avg": 0.15,
+    "event_bytes": 1900,
+    "per_day_bytes": 861840000000.0,
+    "smp": 1
+   },
+   "vector": null,
+   "worker": {
+    "capacity_eps": 8000,
+    "cpu_each": 1.0,
+    "partitions": 1,
+    "per_worker_eps": 8000,
+    "ram_gib_each": 1.0,
+    "replicas": 1
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 7000,
+   "path": "kafka",
+   "sql_mix": "simple"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 208.0,
+    "cold_years": 5,
+    "per_day_bytes": 125798400000.0,
+    "total_bytes": 282735798771712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 55100343445094.0
+   },
+   "capacity_eps": 15040.0,
+   "clickhouse": {
+    "bytes_per_event": 260,
+    "cpu_ingest_avg": 0.94,
+    "cpu_ingest_peak": 1.88,
+    "cpu_min": 2.0,
+    "cpu_recommended": 6.0,
+    "disk_per_day_bytes": 157248000000.0,
+    "disk_total_bytes": 5896800000000.0,
+    "ram_ingest_gib": 1.9,
+    "ram_min_gib": 2,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "ölçüldü",
+   "env": {
+    "CLICKHOUSE_CPUS": "6.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "1G"
+   },
+   "host_min": {
+    "cpu": 6.0,
+    "ram_gib": 7.0
+   },
+   "host_total": {
+    "cpu": 11.0,
+    "ram_gib": 20.0
+   },
+   "redpanda": {
+    "buffer_bytes": 1206576000000.0,
+    "bytes_per_event": 1995.0,
+    "compression": "none",
+    "cpu": 1.0,
+    "cpu_avg": 0.18,
+    "event_bytes": 1900,
+    "per_day_bytes": 1206576000000.0,
+    "smp": 1
+   },
+   "vector": null,
+   "worker": {
+    "capacity_eps": 15040.0,
+    "cpu_each": 1.0,
+    "partitions": 4,
+    "per_worker_eps": 8000,
+    "ram_gib_each": 1.0,
+    "replicas": 2
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 10000,
+   "path": "kafka",
+   "sql_mix": "simple"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 208.0,
+    "cold_years": 5,
+    "per_day_bytes": 179712000000.0,
+    "total_bytes": 403902301683712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 78714500245094.0
+   },
+   "capacity_eps": 15040.0,
+   "clickhouse": {
+    "bytes_per_event": 260,
+    "cpu_ingest_avg": 1.3,
+    "cpu_ingest_peak": 2.6,
+    "cpu_min": 3.0,
+    "cpu_recommended": 7.0,
+    "disk_per_day_bytes": 224640000000.0,
+    "disk_total_bytes": 8424000000000.0,
+    "ram_ingest_gib": 2.2,
+    "ram_min_gib": 4,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "ölçüldü",
+   "env": {
+    "CLICKHOUSE_CPUS": "7.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "1G"
+   },
+   "host_min": {
+    "cpu": 7.0,
+    "ram_gib": 9.0
+   },
+   "host_total": {
+    "cpu": 12.0,
+    "ram_gib": 20.0
+   },
+   "redpanda": {
+    "buffer_bytes": 1723680000000.0,
+    "bytes_per_event": 1995.0,
+    "compression": "none",
+    "cpu": 1.0,
+    "cpu_avg": 0.23,
+    "event_bytes": 1900,
+    "per_day_bytes": 1723680000000.0,
+    "smp": 1
+   },
+   "vector": null,
+   "worker": {
+    "capacity_eps": 15040.0,
+    "cpu_each": 1.0,
+    "partitions": 4,
+    "per_worker_eps": 8000,
+    "ram_gib_each": 1.0,
+    "replicas": 2
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 20000,
+   "path": "kafka",
+   "sql_mix": "simple"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 208.0,
+    "cold_years": 5,
+    "per_day_bytes": 359424000000.0,
+    "total_bytes": 807790644723712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 157428356245094.0
+   },
+   "capacity_eps": 30080.0,
+   "clickhouse": {
+    "bytes_per_event": 260,
+    "cpu_ingest_avg": 2.5,
+    "cpu_ingest_peak": 5.0,
+    "cpu_min": 5.0,
+    "cpu_recommended": 9.0,
+    "disk_per_day_bytes": 449280000000.0,
+    "disk_total_bytes": 16848000000000.0,
+    "ram_ingest_gib": 3.2,
+    "ram_min_gib": 4,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "uzatma",
+   "env": {
+    "CLICKHOUSE_CPUS": "9.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "1G"
+   },
+   "host_min": {
+    "cpu": 11.0,
+    "ram_gib": 11.0
+   },
+   "host_total": {
+    "cpu": 16.0,
+    "ram_gib": 22.0
+   },
+   "redpanda": {
+    "buffer_bytes": 3447360000000.0,
+    "bytes_per_event": 1995.0,
+    "compression": "none",
+    "cpu": 1.0,
+    "cpu_avg": 0.38,
+    "event_bytes": 1900,
+    "per_day_bytes": 3447360000000.0,
+    "smp": 1
+   },
+   "vector": null,
+   "worker": {
+    "capacity_eps": 30080.0,
+    "cpu_each": 1.0,
+    "partitions": 8,
+    "per_worker_eps": 8000,
+    "ram_gib_each": 1.0,
+    "replicas": 4
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 50000,
+   "path": "kafka",
+   "sql_mix": "simple"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 208.0,
+    "cold_years": 5,
+    "per_day_bytes": 898560000000.0,
+    "total_bytes": 2019455673843712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 393569924245094.0
+   },
+   "capacity_eps": 75200.0,
+   "clickhouse": {
+    "bytes_per_event": 260,
+    "cpu_ingest_avg": 6.1,
+    "cpu_ingest_peak": 12.2,
+    "cpu_min": 13.0,
+    "cpu_recommended": 17.0,
+    "disk_per_day_bytes": 1123200000000.0,
+    "disk_total_bytes": 42120000000000.0,
+    "ram_ingest_gib": 6.2,
+    "ram_min_gib": 8,
+    "ram_recommended_gib": 16
+   },
+   "confidence": "uzatma",
+   "env": {
+    "CLICKHOUSE_CPUS": "17.0",
+    "CLICKHOUSE_MEMORY": "16G",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "1G"
+   },
+   "host_min": {
+    "cpu": 25.0,
+    "ram_gib": 21.0
+   },
+   "host_total": {
+    "cpu": 30.0,
+    "ram_gib": 32.0
+   },
+   "redpanda": {
+    "buffer_bytes": 8618400000000.0,
+    "bytes_per_event": 1995.0,
+    "compression": "none",
+    "cpu": 1.0,
+    "cpu_avg": 0.83,
+    "event_bytes": 1900,
+    "per_day_bytes": 8618400000000.0,
+    "smp": 2
+   },
+   "vector": null,
+   "worker": {
+    "capacity_eps": 75200.0,
+    "cpu_each": 1.0,
+    "partitions": 20,
+    "per_worker_eps": 8000,
+    "ram_gib_each": 1.0,
+    "replicas": 10
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 500,
+   "path": "kafka",
+   "sql_mix": "heavy"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 612.0,
+    "cold_years": 5,
+    "per_day_bytes": 26438400000.0,
+    "total_bytes": 59432147571712.0,
+    "witness_vs_node_factor": 47.96,
+    "year_bytes": 11580663445094.0
+   },
+   "capacity_eps": 3300,
+   "clickhouse": {
+    "bytes_per_event": 765,
+    "cpu_ingest_avg": 0.23,
+    "cpu_ingest_peak": 1.0,
+    "cpu_min": 2.0,
+    "cpu_recommended": 6.0,
+    "disk_per_day_bytes": 33048000000.0,
+    "disk_total_bytes": 1239300000000.0,
+    "ram_ingest_gib": 1.2,
+    "ram_min_gib": 2,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "ölçüldü",
+   "env": {
+    "CLICKHOUSE_CPUS": "6.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "2G"
+   },
+   "host_min": {
+    "cpu": 5.0,
+    "ram_gib": 7.0
+   },
+   "host_total": {
+    "cpu": 10.0,
+    "ram_gib": 20.0
+   },
+   "redpanda": {
+    "buffer_bytes": 172368000000.0,
+    "bytes_per_event": 3990.0,
+    "compression": "none",
+    "cpu": 1.0,
+    "cpu_avg": 0.09,
+    "event_bytes": 3800,
+    "per_day_bytes": 172368000000.0,
+    "smp": 1
+   },
+   "vector": null,
+   "worker": {
+    "capacity_eps": 3300,
+    "cpu_each": 1.0,
+    "partitions": 1,
+    "per_worker_eps": 3300,
+    "ram_gib_each": 2.0,
+    "replicas": 1
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 1000,
+   "path": "kafka",
+   "sql_mix": "heavy"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 612.0,
+    "cold_years": 5,
+    "per_day_bytes": 52876800000.0,
+    "total_bytes": 118850336499712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 23160682645094.0
+   },
+   "capacity_eps": 3300,
+   "clickhouse": {
+    "bytes_per_event": 765,
+    "cpu_ingest_avg": 0.35,
+    "cpu_ingest_peak": 1.0,
+    "cpu_min": 2.0,
+    "cpu_recommended": 6.0,
+    "disk_per_day_bytes": 66096000000.0,
+    "disk_total_bytes": 2478600000000.0,
+    "ram_ingest_gib": 1.3,
+    "ram_min_gib": 2,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "ölçüldü",
+   "env": {
+    "CLICKHOUSE_CPUS": "6.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "2G"
+   },
+   "host_min": {
+    "cpu": 5.0,
+    "ram_gib": 7.0
+   },
+   "host_total": {
+    "cpu": 10.0,
+    "ram_gib": 20.0
+   },
+   "redpanda": {
+    "buffer_bytes": 344736000000.0,
+    "bytes_per_event": 3990.0,
+    "compression": "none",
+    "cpu": 1.0,
+    "cpu_avg": 0.1,
+    "event_bytes": 3800,
+    "per_day_bytes": 344736000000.0,
+    "smp": 1
+   },
+   "vector": null,
+   "worker": {
+    "capacity_eps": 3300,
+    "cpu_each": 1.0,
+    "partitions": 1,
+    "per_worker_eps": 3300,
+    "ram_gib_each": 2.0,
+    "replicas": 1
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 2000,
+   "path": "kafka",
+   "sql_mix": "heavy"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 612.0,
+    "cold_years": 5,
+    "per_day_bytes": 105753600000.0,
+    "total_bytes": 237686714355712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 46320721045094.0
+   },
+   "capacity_eps": 3300,
+   "clickhouse": {
+    "bytes_per_event": 765,
+    "cpu_ingest_avg": 0.6,
+    "cpu_ingest_peak": 1.2,
+    "cpu_min": 2.0,
+    "cpu_recommended": 6.0,
+    "disk_per_day_bytes": 132192000000.0,
+    "disk_total_bytes": 4957200000000.0,
+    "ram_ingest_gib": 1.4,
+    "ram_min_gib": 2,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "ölçüldü",
+   "env": {
+    "CLICKHOUSE_CPUS": "6.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "2G"
+   },
+   "host_min": {
+    "cpu": 5.0,
+    "ram_gib": 7.0
+   },
+   "host_total": {
+    "cpu": 10.0,
+    "ram_gib": 20.0
+   },
+   "redpanda": {
+    "buffer_bytes": 689472000000.0,
+    "bytes_per_event": 3990.0,
+    "compression": "none",
+    "cpu": 1.0,
+    "cpu_avg": 0.11,
+    "event_bytes": 3800,
+    "per_day_bytes": 689472000000.0,
+    "smp": 1
+   },
+   "vector": null,
+   "worker": {
+    "capacity_eps": 3300,
+    "cpu_each": 1.0,
+    "partitions": 1,
+    "per_worker_eps": 3300,
+    "ram_gib_each": 2.0,
+    "replicas": 1
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 3500,
+   "path": "kafka",
+   "sql_mix": "heavy"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 612.0,
+    "cold_years": 5,
+    "per_day_bytes": 185068800000.0,
+    "total_bytes": 415941281139712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 81060778645094.0
+   },
+   "capacity_eps": 6204.0,
+   "clickhouse": {
+    "bytes_per_event": 765,
+    "cpu_ingest_avg": 0.97,
+    "cpu_ingest_peak": 1.95,
+    "cpu_min": 2.0,
+    "cpu_recommended": 6.0,
+    "disk_per_day_bytes": 231336000000.0,
+    "disk_total_bytes": 8675100000000.0,
+    "ram_ingest_gib": 1.6,
+    "ram_min_gib": 2,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "uzatma",
+   "env": {
+    "CLICKHOUSE_CPUS": "6.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "2G"
+   },
+   "host_min": {
+    "cpu": 6.0,
+    "ram_gib": 9.0
+   },
+   "host_total": {
+    "cpu": 11.0,
+    "ram_gib": 22.0
+   },
+   "redpanda": {
+    "buffer_bytes": 1206576000000.0,
+    "bytes_per_event": 3990.0,
+    "compression": "none",
+    "cpu": 1.0,
+    "cpu_avg": 0.13,
+    "event_bytes": 3800,
+    "per_day_bytes": 1206576000000.0,
+    "smp": 1
+   },
+   "vector": null,
+   "worker": {
+    "capacity_eps": 6204.0,
+    "cpu_each": 1.0,
+    "partitions": 4,
+    "per_worker_eps": 3300,
+    "ram_gib_each": 2.0,
+    "replicas": 2
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 5000,
+   "path": "kafka",
+   "sql_mix": "heavy"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 612.0,
+    "cold_years": 5,
+    "per_day_bytes": 264384000000.0,
+    "total_bytes": 594195847923712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 115800836245094.0
+   },
+   "capacity_eps": 9306.0,
+   "clickhouse": {
+    "bytes_per_event": 765,
+    "cpu_ingest_avg": 1.35,
+    "cpu_ingest_peak": 2.7,
+    "cpu_min": 3.0,
+    "cpu_recommended": 7.0,
+    "disk_per_day_bytes": 330480000000.0,
+    "disk_total_bytes": 12393000000000.0,
+    "ram_ingest_gib": 1.7,
+    "ram_min_gib": 2,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "uzatma",
+   "env": {
+    "CLICKHOUSE_CPUS": "7.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "2G"
+   },
+   "host_min": {
+    "cpu": 8.0,
+    "ram_gib": 11.0
+   },
+   "host_total": {
+    "cpu": 13.0,
+    "ram_gib": 24.0
+   },
+   "redpanda": {
+    "buffer_bytes": 1723680000000.0,
+    "bytes_per_event": 3990.0,
+    "compression": "none",
+    "cpu": 1.0,
+    "cpu_avg": 0.15,
+    "event_bytes": 3800,
+    "per_day_bytes": 1723680000000.0,
+    "smp": 1
+   },
+   "vector": null,
+   "worker": {
+    "capacity_eps": 9306.0,
+    "cpu_each": 1.0,
+    "partitions": 6,
+    "per_worker_eps": 3300,
+    "ram_gib_each": 2.0,
+    "replicas": 3
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 7000,
+   "path": "kafka",
+   "sql_mix": "heavy"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 612.0,
+    "cold_years": 5,
+    "per_day_bytes": 370137600000.0,
+    "total_bytes": 831868603635712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 162120913045094.0
+   },
+   "capacity_eps": 12408.0,
+   "clickhouse": {
+    "bytes_per_event": 765,
+    "cpu_ingest_avg": 1.85,
+    "cpu_ingest_peak": 3.7,
+    "cpu_min": 4.0,
+    "cpu_recommended": 8.0,
+    "disk_per_day_bytes": 462672000000.0,
+    "disk_total_bytes": 17350200000000.0,
+    "ram_ingest_gib": 1.9,
+    "ram_min_gib": 2,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "uzatma",
+   "env": {
+    "CLICKHOUSE_CPUS": "8.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "2G"
+   },
+   "host_min": {
+    "cpu": 10.0,
+    "ram_gib": 13.0
+   },
+   "host_total": {
+    "cpu": 15.0,
+    "ram_gib": 26.0
+   },
+   "redpanda": {
+    "buffer_bytes": 2413152000000.0,
+    "bytes_per_event": 3990.0,
+    "compression": "none",
+    "cpu": 1.0,
+    "cpu_avg": 0.18,
+    "event_bytes": 3800,
+    "per_day_bytes": 2413152000000.0,
+    "smp": 1
+   },
+   "vector": null,
+   "worker": {
+    "capacity_eps": 12408.0,
+    "cpu_each": 1.0,
+    "partitions": 8,
+    "per_worker_eps": 3300,
+    "ram_gib_each": 2.0,
+    "replicas": 4
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 10000,
+   "path": "kafka",
+   "sql_mix": "heavy"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 612.0,
+    "cold_years": 5,
+    "per_day_bytes": 528768000000.0,
+    "total_bytes": 1188377737203712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 231601028245094.0
+   },
+   "capacity_eps": 15510.0,
+   "clickhouse": {
+    "bytes_per_event": 765,
+    "cpu_ingest_avg": 2.6,
+    "cpu_ingest_peak": 5.2,
+    "cpu_min": 6.0,
+    "cpu_recommended": 10.0,
+    "disk_per_day_bytes": 660960000000.0,
+    "disk_total_bytes": 24786000000000.0,
+    "ram_ingest_gib": 2.2,
+    "ram_min_gib": 4,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "uzatma",
+   "env": {
+    "CLICKHOUSE_CPUS": "10.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "2G"
+   },
+   "host_min": {
+    "cpu": 13.0,
+    "ram_gib": 17.0
+   },
+   "host_total": {
+    "cpu": 18.0,
+    "ram_gib": 28.0
+   },
+   "redpanda": {
+    "buffer_bytes": 3447360000000.0,
+    "bytes_per_event": 3990.0,
+    "compression": "none",
+    "cpu": 1.0,
+    "cpu_avg": 0.23,
+    "event_bytes": 3800,
+    "per_day_bytes": 3447360000000.0,
+    "smp": 1
+   },
+   "vector": null,
+   "worker": {
+    "capacity_eps": 15510.0,
+    "cpu_each": 1.0,
+    "partitions": 10,
+    "per_worker_eps": 3300,
+    "ram_gib_each": 2.0,
+    "replicas": 5
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 20000,
+   "path": "kafka",
+   "sql_mix": "heavy"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 612.0,
+    "cold_years": 5,
+    "per_day_bytes": 1057536000000.0,
+    "total_bytes": 2376741515763712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 463201412245094.0
+   },
+   "capacity_eps": 31020.0,
+   "clickhouse": {
+    "bytes_per_event": 765,
+    "cpu_ingest_avg": 5.1,
+    "cpu_ingest_peak": 10.2,
+    "cpu_min": 11.0,
+    "cpu_recommended": 15.0,
+    "disk_per_day_bytes": 1321920000000.0,
+    "disk_total_bytes": 49572000000000.0,
+    "ram_ingest_gib": 3.2,
+    "ram_min_gib": 4,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "uzatma",
+   "env": {
+    "CLICKHOUSE_CPUS": "15.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "2G"
+   },
+   "host_min": {
+    "cpu": 23.0,
+    "ram_gib": 27.0
+   },
+   "host_total": {
+    "cpu": 28.0,
+    "ram_gib": 38.0
+   },
+   "redpanda": {
+    "buffer_bytes": 6894720000000.0,
+    "bytes_per_event": 3990.0,
+    "compression": "none",
+    "cpu": 1.0,
+    "cpu_avg": 0.38,
+    "event_bytes": 3800,
+    "per_day_bytes": 6894720000000.0,
+    "smp": 1
+   },
+   "vector": null,
+   "worker": {
+    "capacity_eps": 31020.0,
+    "cpu_each": 1.0,
+    "partitions": 20,
+    "per_worker_eps": 3300,
+    "ram_gib_each": 2.0,
+    "replicas": 10
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 50000,
+   "path": "kafka",
+   "sql_mix": "heavy"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 612.0,
+    "cold_years": 5,
+    "per_day_bytes": 2643840000000.0,
+    "total_bytes": 5941832851443712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 1158002564245094.0
+   },
+   "capacity_eps": 74448.0,
+   "clickhouse": {
+    "bytes_per_event": 765,
+    "cpu_ingest_avg": 12.6,
+    "cpu_ingest_peak": 25.2,
+    "cpu_min": 26.0,
+    "cpu_recommended": 30.0,
+    "disk_per_day_bytes": 3304800000000.0,
+    "disk_total_bytes": 123930000000000.0,
+    "ram_ingest_gib": 6.2,
+    "ram_min_gib": 8,
+    "ram_recommended_gib": 16
+   },
+   "confidence": "uzatma",
+   "env": {
+    "CLICKHOUSE_CPUS": "30.0",
+    "CLICKHOUSE_MEMORY": "16G",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "2G"
+   },
+   "host_min": {
+    "cpu": 52.0,
+    "ram_gib": 59.0
+   },
+   "host_total": {
+    "cpu": 57.0,
+    "ram_gib": 70.0
+   },
+   "redpanda": {
+    "buffer_bytes": 17236800000000.0,
+    "bytes_per_event": 3990.0,
+    "compression": "none",
+    "cpu": 1.0,
+    "cpu_avg": 0.83,
+    "event_bytes": 3800,
+    "per_day_bytes": 17236800000000.0,
+    "smp": 2
+   },
+   "vector": null,
+   "worker": {
+    "capacity_eps": 74448.0,
+    "cpu_each": 1.0,
+    "partitions": 48,
+    "per_worker_eps": 3300,
+    "ram_gib_each": 2.0,
+    "replicas": 24
+   }
+  }
+ },
+ {
+  "input": {
+   "buffer_hours": 48,
+   "eps": 10000,
+   "path": "syslog",
+   "retention_days": 90,
+   "sql_mix": "simple"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 208.0,
+    "cold_years": 5,
+    "per_day_bytes": 179712000000.0,
+    "total_bytes": 403902301683712.0,
+    "witness_vs_node_factor": 15.98,
+    "year_bytes": 78714500245094.0
+   },
+   "capacity_eps": 15040.0,
+   "clickhouse": {
+    "bytes_per_event": 260,
+    "cpu_ingest_avg": 1.3,
+    "cpu_ingest_peak": 2.6,
+    "cpu_min": 3.0,
+    "cpu_recommended": 7.0,
+    "disk_per_day_bytes": 224640000000.0,
+    "disk_total_bytes": 25272000000000.0,
+    "ram_ingest_gib": 2.2,
+    "ram_min_gib": 4,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "uzatma",
+   "env": {
+    "CLICKHOUSE_CPUS": "7.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "VECTOR_CPUS": "1.5",
+    "VECTOR_MEMORY": "512M",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "1G"
+   },
+   "host_min": {
+    "cpu": 12.5,
+    "ram_gib": 10.25
+   },
+   "host_total": {
+    "cpu": 17.5,
+    "ram_gib": 21.25
+   },
+   "redpanda": {
+    "buffer_bytes": 943488000000.0,
+    "bytes_per_event": 546.0,
+    "compression": "lz4",
+    "cpu": 1.0,
+    "cpu_avg": 0.23,
+    "event_bytes": 2600,
+    "per_day_bytes": 471744000000.0,
+    "smp": 1
+   },
+   "vector": {
+    "cpu_limit_each": 2.0,
+    "cpu_reserve": 5.5,
+    "cpu_usage": 3.8,
+    "instances": 5,
+    "raw_intake_cpu": 0.22
+   },
+   "worker": {
+    "capacity_eps": 15040.0,
+    "cpu_each": 1.0,
+    "partitions": 4,
+    "per_worker_eps": 8000,
+    "ram_gib_each": 1.0,
+    "replicas": 2
+   }
+  }
+ },
+ {
+  "input": {
+   "compress_ratio": 6.0,
+   "compression": "zstd",
+   "eps": 10000,
+   "path": "kafka",
+   "sql_mix": "simple"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 208.0,
+    "cold_years": 5,
+    "per_day_bytes": 179712000000.0,
+    "total_bytes": 403902301683712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 78714500245094.0
+   },
+   "capacity_eps": 15040.0,
+   "clickhouse": {
+    "bytes_per_event": 260,
+    "cpu_ingest_avg": 1.3,
+    "cpu_ingest_peak": 2.6,
+    "cpu_min": 3.0,
+    "cpu_recommended": 7.0,
+    "disk_per_day_bytes": 224640000000.0,
+    "disk_total_bytes": 8424000000000.0,
+    "ram_ingest_gib": 2.2,
+    "ram_min_gib": 4,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "ölçüldü",
+   "env": {
+    "CLICKHOUSE_CPUS": "7.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "1G"
+   },
+   "host_min": {
+    "cpu": 7.0,
+    "ram_gib": 9.0
+   },
+   "host_total": {
+    "cpu": 12.0,
+    "ram_gib": 20.0
+   },
+   "redpanda": {
+    "buffer_bytes": 287280000000.0,
+    "bytes_per_event": 332.5,
+    "compression": "zstd",
+    "cpu": 1.0,
+    "cpu_avg": 0.23,
+    "event_bytes": 1900,
+    "per_day_bytes": 287280000000.0,
+    "smp": 1
+   },
+   "vector": null,
+   "worker": {
+    "capacity_eps": 15040.0,
+    "cpu_each": 1.0,
+    "partitions": 4,
+    "per_worker_eps": 8000,
+    "ram_gib_each": 1.0,
+    "replicas": 2
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 10000,
+   "measured_worker_eps": 5000,
+   "path": "kafka",
+   "sql_mix": "simple"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 208.0,
+    "cold_years": 5,
+    "per_day_bytes": 179712000000.0,
+    "total_bytes": 403902301683712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 78714500245094.0
+   },
+   "capacity_eps": 18800.0,
+   "clickhouse": {
+    "bytes_per_event": 260,
+    "cpu_ingest_avg": 1.3,
+    "cpu_ingest_peak": 2.6,
+    "cpu_min": 3.0,
+    "cpu_recommended": 7.0,
+    "disk_per_day_bytes": 224640000000.0,
+    "disk_total_bytes": 8424000000000.0,
+    "ram_ingest_gib": 2.2,
+    "ram_min_gib": 4,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "ölçüldü (bu ortam)",
+   "env": {
+    "CLICKHOUSE_CPUS": "7.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "1G"
+   },
+   "host_min": {
+    "cpu": 9.0,
+    "ram_gib": 11.0
+   },
+   "host_total": {
+    "cpu": 14.0,
+    "ram_gib": 22.0
+   },
+   "redpanda": {
+    "buffer_bytes": 1723680000000.0,
+    "bytes_per_event": 1995.0,
+    "compression": "none",
+    "cpu": 1.0,
+    "cpu_avg": 0.23,
+    "event_bytes": 1900,
+    "per_day_bytes": 1723680000000.0,
+    "smp": 1
+   },
+   "vector": null,
+   "worker": {
+    "capacity_eps": 18800.0,
+    "cpu_each": 1.0,
+    "partitions": 8,
+    "per_worker_eps": 5000,
+    "ram_gib_each": 1.0,
+    "replicas": 4
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 4000,
+   "measured_worker_eps": 1800,
+   "path": "syslog",
+   "sql_mix": "heavy"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 612.0,
+    "cold_years": 5,
+    "per_day_bytes": 211507200000.0,
+    "total_bytes": 475359470067712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 92640797845094.0
+   },
+   "capacity_eps": 6768.0,
+   "clickhouse": {
+    "bytes_per_event": 765,
+    "cpu_ingest_avg": 1.1,
+    "cpu_ingest_peak": 2.2,
+    "cpu_min": 3.0,
+    "cpu_recommended": 7.0,
+    "disk_per_day_bytes": 264384000000.0,
+    "disk_total_bytes": 9914400000000.0,
+    "ram_ingest_gib": 1.6,
+    "ram_min_gib": 2,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "uzatma",
+   "env": {
+    "CLICKHOUSE_CPUS": "7.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "VECTOR_CPUS": "1.5",
+    "VECTOR_MEMORY": "512M",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "2G"
+   },
+   "host_min": {
+    "cpu": 11.5,
+    "ram_gib": 13.5
+   },
+   "host_total": {
+    "cpu": 16.5,
+    "ram_gib": 26.5
+   },
+   "redpanda": {
+    "buffer_bytes": 275788800000.0,
+    "bytes_per_event": 798.0,
+    "compression": "lz4",
+    "cpu": 1.0,
+    "cpu_avg": 0.14,
+    "event_bytes": 3800,
+    "per_day_bytes": 275788800000.0,
+    "smp": 1
+   },
+   "vector": {
+    "cpu_limit_each": 2.0,
+    "cpu_reserve": 2.5,
+    "cpu_usage": 1.52,
+    "instances": 2,
+    "raw_intake_cpu": 0.09
+   },
+   "worker": {
+    "capacity_eps": 6768.0,
+    "cpu_each": 1.0,
+    "partitions": 8,
+    "per_worker_eps": 1800,
+    "ram_gib_each": 2.0,
+    "replicas": 4
+   }
+  }
+ },
+ {
+  "input": {
+   "eps": 12000,
+   "headroom": 0.2,
+   "path": "kafka",
+   "query_cores": 8,
+   "query_ram_gib": 16,
+   "sql_mix": "simple"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 208.0,
+    "cold_years": 5,
+    "per_day_bytes": 215654400000.0,
+    "total_bytes": 484679970291712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 94457271445094.0
+   },
+   "capacity_eps": 15040.0,
+   "clickhouse": {
+    "bytes_per_event": 260,
+    "cpu_ingest_avg": 1.54,
+    "cpu_ingest_peak": 3.08,
+    "cpu_min": 4.0,
+    "cpu_recommended": 12.0,
+    "disk_per_day_bytes": 269568000000.0,
+    "disk_total_bytes": 10108800000000.0,
+    "ram_ingest_gib": 2.4,
+    "ram_min_gib": 4,
+    "ram_recommended_gib": 20
+   },
+   "confidence": "ölçüldü",
+   "env": {
+    "CLICKHOUSE_CPUS": "12.0",
+    "CLICKHOUSE_MEMORY": "20G",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "1G"
+   },
+   "host_min": {
+    "cpu": 8.0,
+    "ram_gib": 9.0
+   },
+   "host_total": {
+    "cpu": 17.0,
+    "ram_gib": 28.0
+   },
+   "redpanda": {
+    "buffer_bytes": 2068416000000.0,
+    "bytes_per_event": 1995.0,
+    "compression": "none",
+    "cpu": 1.0,
+    "cpu_avg": 0.26,
+    "event_bytes": 1900,
+    "per_day_bytes": 2068416000000.0,
+    "smp": 1
+   },
+   "vector": null,
+   "worker": {
+    "capacity_eps": 15040.0,
+    "cpu_each": 1.0,
+    "partitions": 4,
+    "per_worker_eps": 8000,
+    "ram_gib_each": 1.0,
+    "replicas": 2
+   }
+  }
+ },
+ {
+  "input": {
+   "ch_bytes_per_event": 400,
+   "eps": 8000,
+   "event_bytes": 3000,
+   "path": "syslog",
+   "sql_mix": "simple"
+  },
+  "output": {
+   "archive": {
+    "bytes_per_row": 320.0,
+    "cold_years": 5,
+    "per_day_bytes": 221184000000.0,
+    "total_bytes": 497107303923712.0,
+    "witness_vs_node_factor": 47.95,
+    "year_bytes": 96879236245094.0
+   },
+   "capacity_eps": 14000,
+   "clickhouse": {
+    "bytes_per_event": 400,
+    "cpu_ingest_avg": 1.06,
+    "cpu_ingest_peak": 2.12,
+    "cpu_min": 3.0,
+    "cpu_recommended": 7.0,
+    "disk_per_day_bytes": 276480000000.0,
+    "disk_total_bytes": 10368000000000.0,
+    "ram_ingest_gib": 2.0,
+    "ram_min_gib": 2,
+    "ram_recommended_gib": 12
+   },
+   "confidence": "uzatma",
+   "env": {
+    "CLICKHOUSE_CPUS": "7.0",
+    "CLICKHOUSE_MEMORY": "12G",
+    "VECTOR_CPUS": "1.5",
+    "VECTOR_MEMORY": "512M",
+    "WORKER_CPUS": "1.0",
+    "WORKER_MEMORY": "1G"
+   },
+   "host_min": {
+    "cpu": 11.5,
+    "ram_gib": 8.0
+   },
+   "host_total": {
+    "cpu": 16.5,
+    "ram_gib": 21.0
+   },
+   "redpanda": {
+    "buffer_bytes": 435456000000.0,
+    "bytes_per_event": 630.0,
+    "compression": "lz4",
+    "cpu": 1.0,
+    "cpu_avg": 0.2,
+    "event_bytes": 3000,
+    "per_day_bytes": 435456000000.0,
+    "smp": 1
+   },
+   "vector": {
+    "cpu_limit_each": 2.0,
+    "cpu_reserve": 4.5,
+    "cpu_usage": 3.04,
+    "instances": 4,
+    "raw_intake_cpu": 0.18
+   },
+   "worker": {
+    "capacity_eps": 15040.0,
+    "cpu_each": 1.0,
+    "partitions": 4,
+    "per_worker_eps": 8000,
+    "ram_gib_each": 1.0,
+    "replicas": 2
+   }
+  }
+ }
+]

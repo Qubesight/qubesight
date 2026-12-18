@@ -1,0 +1,178 @@
+# Slow-operation logs, statement durations and session open/close events (2.0.101; docs/plans/SESSIONS_AND_SLOWLOGS_2_0_101.md).
+tags:
+  - name: Slow Logs
+    description: >-
+      Statement measurements that are not activity events: PostgreSQL duration lines (log_duration / log_min_duration_statement),
+      MySQL / MariaDB slow query log (RDS CloudWatch `slowquery` group, Azure `MySqlSlowLogs`, file through Filebeat) and MongoDB
+      "Slow query" lines (mongod diagnostic log through Filebeat). The worker writes them to `statement_metrics_v1`, never to the
+      activity table; reports and the row inspector join them at query time to the SQL event of the same session (empty
+      response_time / returned_data_count / records_affected are filled and marked as derived). Session open/close events are copied
+      by a ClickHouse materialized view into `db_session_events_v1` and fill empty session_start / session_end the same way. All three
+      kinds are OFF by default (customer-side volume); while off, lines are counted in the pipeline drop counters (kind `slowlog`).
+
+paths:
+  /api/v1/ingest/slowlogs:
+    get:
+      tags: [Slow Logs]
+      operationId: slowlogSettingsGet
+      summary: Read the slow-log switches and the last 24 hours of written / dropped measurements
+      description: >-
+        Returns the setting (`system_settings` key `slowlog_ingest`), per kind the number of measurements written in the last 24 hours
+        and the number dropped (switch off, rate limit or missing table). Capability `policies`. Roles: admin, analyst, dba, auditor.
+      responses:
+        '200':
+          description: Setting and counters.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  settings:
+                    $ref: '#/components/schemas/SlowlogSettings'
+                  stats:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        kind: {type: string, enum: [pg_duration, mysql_slow, mongo_slow]}
+                        written_24h: {type: integer}
+                        dropped_24h: {type: integer}
+                  default_rate_per_sec: {type: integer}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          description: Settings database unavailable.
+    put:
+      tags: [Slow Logs]
+      operationId: slowlogSettingsPut
+      summary: Change the slow-log switches, rate limit and PostgreSQL log_line_prefix (admin only)
+      description: >-
+        Saves the switches (`pg_duration`, `mysql_slow`, `mongo_slow`), the per-worker, per-kind rate limit (0 = 500/s) and the
+        customer-defined PostgreSQL `log_line_prefix` (Azure flexible server). The prefix is validated: `%a` (application name, client
+        controlled) must be its last escape and must be followed by a literal separator; supported escapes are %m %t %n %p %c %u %d %h
+        %r %a %b %l %x %e %v %i %Q %q %%. Workers pick the setting up within 30 seconds. Written to the audit log.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SlowlogSettings'
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  settings:
+                    $ref: '#/components/schemas/SlowlogSettings'
+        '400':
+          description: Invalid rate or log_line_prefix.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          description: The setting could not be saved.
+        '503':
+          description: Settings database unavailable.
+
+  /api/v1/analytics/slow-queries:
+    get:
+      tags: [Slow Logs]
+      operationId: slowQueriesList
+      summary: Slowest statement patterns (Dashboards → Slow queries)
+      description: >-
+        Groups `statement_metrics_v1` by kind and SQL pattern (literals replaced by `?`, the same key Guardium matching uses; values
+        such as national IDs or card numbers are never shown) and returns the slowest groups by maximum duration with count, average,
+        p95 and maximum duration in milliseconds, average rows examined, a sample server / user / database and the last time seen.
+        Capability `analytics`. Roles: admin, analyst, dba, auditor.
+      parameters:
+        - name: hours
+          in: query
+          required: false
+          description: Window in hours (1–2160, default 24).
+          schema: {type: integer}
+        - name: from
+          in: query
+          required: false
+          description: Custom window start (RFC 3339, UTC); when given, `hours` is ignored. An empty `to` means now.
+          schema: {type: string}
+        - name: to
+          in: query
+          required: false
+          description: Custom window end (RFC 3339, UTC), used with `from`.
+          schema: {type: string}
+        - name: kind
+          in: query
+          required: false
+          schema: {type: string, enum: [pg_duration, mysql_slow, mongo_slow]}
+        - name: db_name
+          in: query
+          required: false
+          description: Only measurements recorded in this database (exact match; applied to the measurement rows, not to a per-pattern sample).
+          schema: {type: string}
+        - name: db_user
+          in: query
+          required: false
+          description: Only measurements by this database user (exact match; applied to the measurement rows).
+          schema: {type: string}
+        - name: limit
+          in: query
+          required: false
+          description: Number of groups (1–100, default 10).
+          schema: {type: integer}
+      responses:
+        '200':
+          description: Slowest groups.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hours: {type: integer}
+                  table_missing: {type: boolean}
+                  databases: {type: array, items: {type: string}, description: Databases seen in the window and kind (ignores db_name/db_user), for the filter list.}
+                  users: {type: array, items: {type: string}, description: Database users seen in the window and kind (ignores db_name/db_user), for the filter list.}
+                  groups:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        kind: {type: string}
+                        pattern: {type: string}
+                        count: {type: integer}
+                        avg_ms: {type: number}
+                        p95_ms: {type: number}
+                        max_ms: {type: number}
+                        rows_examined_avg: {type: number}
+                        server: {type: string}
+                        db_user: {type: string}
+                        db_name: {type: string}
+                        last_seen: {type: string}
+        '400':
+          description: Invalid kind.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          description: Query failed.
+        '503':
+          description: ClickHouse unavailable.
+
+components:
+  schemas:
+    SlowlogSettings:
+      type: object
+      properties:
+        pg_duration: {type: boolean, description: "PostgreSQL duration lines (log_duration / log_min_duration_statement)."}
+        mysql_slow: {type: boolean, description: "MySQL / MariaDB slow query log."}
+        mongo_slow: {type: boolean, description: "MongoDB \"Slow query\" lines."}
+        rate_per_sec: {type: integer, description: "Per worker, per kind; 0 = 500."}
+        pg_log_line_prefix: {type: string, description: "Customer-defined PostgreSQL log_line_prefix (Azure); empty = default / RDS prefixes."}

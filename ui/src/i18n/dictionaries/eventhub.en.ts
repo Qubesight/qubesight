@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: BUSL-1.1
+// Copyright (c) FK Labs LLC. Licensed under the Business Source License 1.1; see LICENSE in the repository root.
+
+// eventhub - English fragment
+const eventhub = {
+  eventhub: {
+    col: {
+      name: 'Name',
+      status: 'Connection',
+      bootstrap: 'Bootstrap address',
+      topic: 'Topic',
+      security: 'Security',
+      actionsFor: 'Actions for {name}',
+      testing: 'Testing…',
+    },
+    subtitle: 'Receives database events from Azure Event Hubs or any Kafka-compatible source.',
+    info: 'Receives events through the Kafka protocol (SASL-SSL, port 9093). Message format: one event JSON, a JSON array or a {"records":[...]} envelope; other lines go to the Log Queue.',
+    actions: {
+      newIntegration: 'New integration',
+    },
+    errors: {
+      loadFailed: 'Failed to load the list',
+      connection: 'Connection error',
+      requiredFields: 'Name, Bootstrap address and Topic (Event Hub name) are required',
+      saveFailed: 'Could not save',
+      deleteFailed: 'Could not delete',
+    },
+    notices: {
+      saved: 'Saved',
+      deleted: 'Deleted',
+      testOk: 'Connection successful',
+      testFail: 'Connection failed',
+    },
+    deleteConfirmTitle: 'Delete this integration?',
+    deleteConfirm: 'Log intake from "{name}" stops. Logs already received are not deleted.',
+    status: {
+      connected: 'Connection verified',
+      connectedNoMetadata: 'Connected (no topic metadata)',
+      failed: 'Connection error',
+      pausedLicense: 'Enterprise feature — paused',
+      unknown: 'Not tested',
+    },
+    empty: {
+      title: 'No Event Hub integrations yet',
+      step1: 'In Azure: create an Event Hub and a Send + Listen policy',
+      step1Info: 'Copy the connection string of that policy: it needs Send and Listen claims.',
+      step2: 'Click Add first integration: endpoint, hub name, connection string',
+      step2Info: 'Endpoint looks like namespace.servicebus.windows.net:9093. For Redpanda, Confluent or Upstash leave the connection string empty and turn TLS off.',
+      step3: 'Save, then press Test: the worker listens within 15 seconds',
+      step4: 'Events arrive; lines that are not JSON go to the Log Queue',
+      step4Info: 'Accepted: one event JSON, a JSON array, or a {"records":[...]} envelope.',
+      addFirst: 'Add first integration',
+    },
+    card: {
+      disabled: 'Disabled',
+      tlsOn: 'on',
+      tlsOff: 'off',
+      eventsReceived: 'Events received',
+      lastEvent: 'Last event',
+      noEvents: 'No events yet',
+      workerStatus: 'Worker status',
+      listening: 'Listening (~15s)',
+      disabledStatus: 'Disabled',
+    },
+    form: {
+      editTitle: 'Edit integration',
+      newTitle: 'New Event Hub integration',
+      name: 'Integration name',
+      namePh: 'e.g. Customer A — Prod Audit',
+      sourceLabel: 'Source tag:',
+      sourceNamePlaceholder: '<name>',
+      bootstrap: 'Bootstrap address',
+      bootstrapPh: 'e.g. my-namespace.servicebus.windows.net:9093',
+      bootstrapInfo: 'Namespace endpoint with port 9093, for example my-namespace.servicebus.windows.net:9093.',
+      topic: 'Topic (Event Hub name)',
+      topicPh: 'e.g. db-activity-events',
+      consumerGroup: 'Consumer group',
+      connString: 'Connection string (Azure Event Hubs)',
+      connStringHint: 'If provided, SASL is used (stored encrypted). If left empty, a plain Kafka-compatible connection is used.',
+      saslMechanism: 'SASL mechanism',
+      saslUser: 'SASL user (MSK)',
+      saslUserPh: 'MSK username (empty for Azure)',
+      useTls: 'Use TLS',
+      tlsHint: '(must stay enabled for Azure Event Hubs)',
+      saving: 'Saving...',
+    },
+  },
+};
+
+export default eventhub;

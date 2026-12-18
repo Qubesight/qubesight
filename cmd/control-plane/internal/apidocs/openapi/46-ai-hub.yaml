@@ -1,0 +1,138 @@
+# AI hub overview (2.0.119): jobs the assistant does, per-job availability and pending counts.
+tags:
+  - name: AI hub
+    description: >-
+      Assistant -> AI hub. One aggregation endpoint (no language-model call) that lists the assistant jobs, whether each can be used now
+      and how many items wait for a person. Community (capability `analytics`); every job states its own edition and, when it cannot be
+      used, why. No time-saved figures are produced.
+
+paths:
+  /api/v1/ai/overview:
+    get:
+      tags: [AI hub]
+      operationId: aiHubOverview
+      summary: Assistant state, jobs, availability and pending counts
+      description: >-
+        Capability `analytics`. Roles: admin, analyst, dba, auditor. The answer is cached for about 10 seconds per user (dropped at once by
+        Pause all / Resume all and by an agent proposal decision) and every counter is read with its own short time limit: when one counter
+        fails or its source is not present, only that job's `pending` (and `detail`) is left out; the response itself does not fail. Counters
+        that touch monitored databases or are heavy (masking suggestions, sensitive data review, tickets) are kept up to 30 seconds and
+        refreshed in the background; until the first value exists such a count may be missing for a moment. `needs_setup` carries a machine `reason` (`not_licensed`, `no_llm`,
+        `no_smtp`) and a bilingual `reason_text`.
+      responses:
+        '200':
+          description: Overview.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AIHubOverview'
+        '401':
+          description: Authentication required.
+        '403':
+          description: Role not allowed.
+        '501':
+          description: Capability `analytics` is disabled.
+  /api/v1/ai/inbox:
+    get:
+      tags: [AI hub]
+      operationId: aiHubInboxSource
+      summary: One Decision Center source and its pending count
+      description: >-
+        Capability `analytics`. Roles: admin, analyst, dba, auditor. Reads ONE decision source (the same counter and the same row shape as an
+        `inbox` entry of the overview) so the Decision Center can show each row as soon as its own number is ready instead of waiting for the slowest
+        counter. Never cached by the browser. Heavy counters are kept up to 30 seconds server-side and are dropped at once by every successful
+        change request (decision, apply, mark, close...), so a decision lowers the number on the next read. `item` is null when the source is absent
+        for this edition or its counter failed.
+      parameters:
+        - name: source
+          in: query
+          required: true
+          schema: {type: string, enum: [agent_proposals, automation_proposals, change_proposals, sensitive_review, masking, tickets, needs_mapping]}
+      responses:
+        '200':
+          description: The source row.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  item: {type: object, nullable: true, description: "Same shape as an overview `inbox` entry."}
+                  generated_at: {type: string, format: date-time}
+        '400':
+          description: Unknown source.
+        '401':
+          description: Authentication required.
+        '403':
+          description: Role not allowed.
+
+components:
+  schemas:
+    AIHubOverview:
+      type: object
+      properties:
+        assistant:
+          type: object
+          properties:
+            provider: {type: string, description: "Name of the active large model; empty when none."}
+            kind: {type: string}
+            external_active: {type: boolean, description: "A large model is active and licensed."}
+            local_available: {type: boolean, description: "The embedded local model is reachable or its file is present."}
+            last_ok_at: {type: string, format: date-time, description: "Last successful large-model answer, when known."}
+            cooling_down: {type: boolean}
+        jobs:
+          type: array
+          description: "Legacy job list (kept for the home-page card)."
+          items:
+            $ref: '#/components/schemas/AIHubJob'
+        inbox:
+          type: array
+          description: >-
+            2.0.139 Orchestration overview: one entry per decision source (agent_proposals, automation_proposals, change_proposals (chat and mcp, detail
+            {chat, mcp}), sensitive_review, masking, tickets (need attention), needs_mapping). `state` is waiting (count > 0), clear (0) or needs_setup
+            (with `reason` not_licensed | no_llm | no_smtp and `reason_text`). A source whose counter failed is absent. The count equals the number of rows
+            that source has in GET /api/v1/agents/decisions.
+          items:
+            type: object
+            properties:
+              source: {type: string}
+              state: {type: string, enum: [waiting, clear, needs_setup]}
+              count: {type: integer}
+              detail: {type: object, additionalProperties: {type: integer}}
+              reason: {type: string}
+              reason_text: {type: object, properties: {tr: {type: string}, en: {type: string}}}
+              link: {type: string}
+        at_work:
+          type: array
+          description: "Enabled agents and automations: kind (agent|rule), id, key, name, name_en, mode, running, last_run_at, today_runs, today_proposals, link. Running first, then by last run."
+          items: {type: object}
+        today:
+          type: object
+          description: "Since 00:00 UTC: runs (agents + automations), proposals made, tokens used by agents."
+          properties:
+            runs: {type: integer}
+            proposals: {type: integer}
+            tokens: {type: integer}
+        paused:
+          type: boolean
+          description: "Pause all is on (automations and agents)."
+        generated_at: {type: string, format: date-time}
+    AIHubJob:
+      type: object
+      properties:
+        id:
+          type: string
+          enum: [ask, report, alert_explain, tickets, compliance, sensitive_review, masking, change_proposals]
+        availability: {type: string, enum: [ok, needs_setup]}
+        reason: {type: string, enum: [not_licensed, no_llm, no_smtp]}
+        reason_text:
+          type: object
+          properties:
+            tr: {type: string}
+            en: {type: string}
+        edition: {type: string, enum: [community, enterprise]}
+        pending: {type: integer, description: "Items waiting for a person; absent when the count is unavailable."}
+        detail:
+          type: object
+          additionalProperties: {type: integer}
+          description: "Breakdown of pending (tickets: awaiting_reply, needs_attention; sensitive_review: review, false_positive)."
+        link: {type: string, description: "UI deep link."}

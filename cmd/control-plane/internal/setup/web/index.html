@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline';">
+  <title>Qubesight Offline Installation & Bootstrap Wizard</title>
+  <link rel="stylesheet" href="/web/style.css">
+</head>
+<body data-testid="setup-wizard">
+  <header>
+    <div class="brand">
+      <svg class="brand-icon" viewBox="0 0 24 24">
+        <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+      </svg>
+      <span class="brand-title">Qubesight Enterprise</span>
+    </div>
+    <div>
+      <span class="badge-offline">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
+          <circle cx="12" cy="12" r="10"></circle>
+          <line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line>
+        </svg>
+        Air-Gapped Offline Mode
+      </span>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="step-nav">
+      <div class="step-pill active" id="pill-step1">1. Preflight</div>
+      <div class="step-pill" id="pill-step2">2. Bundle Check</div>
+      <div class="step-pill" id="pill-step3">3. Administrator</div>
+      <div class="step-pill" id="pill-step4">4. Topology & DB</div>
+      <div class="step-pill" id="pill-step5">5. Capacity</div>
+      <div class="step-pill" id="pill-step6">6. Plan Preview</div>
+      <div class="step-pill" id="pill-step7">7. Apply & Status</div>
+    </div>
+
+    <div id="setup-status" class="alert alert-info status-banner" role="status" aria-live="polite" data-testid="setup-status">
+      Loading the offline setup state...
+    </div>
+
+    <!-- Step 1: Preflight -->
+    <div class="card" id="card-preflight">
+      <h2 class="card-title">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+          <polyline points="22 4 12 14.01 9 11.01"></polyline>
+        </svg>
+        Environment Preflight Verification
+      </h2>
+      <p class="card-desc">
+        Checks the host OS, architecture, secrets directory and database port isolation.
+      </p>
+      <div id="preflight-results"></div>
+    </div>
+
+    <!-- Step 2: Bundle Verification -->
+    <div class="card" id="card-bundle">
+      <h2 class="card-title" id="title-bundle">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="2" y="7" width="20" height="14" rx="2" ry="2"></rect>
+          <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"></path>
+        </svg>
+        Offline Installation Bundle Verification
+      </h2>
+      <p class="card-desc">
+        Verifies the release signature, OS compatibility and package checksums.
+      </p>
+      <div hidden data-info-for="title-bundle">Cryptographically verifies the release manifest digital signature, checks Ubuntu OS release and architecture compatibility, and validates SHA256 checksums of all bundled .deb packages and container images.</div>
+      <button class="btn btn-secondary" id="btn-verify-bundle" disabled style="margin-bottom: 1rem;">
+        Verify Manifest & Package Hashes
+      </button>
+      <div id="bundle-results" style="display:none;"></div>
+    </div>
+
+    <!-- Step 3, 4, 5: Wizard Form -->
+    <div class="card" id="card-plan-config">
+      <h2 class="card-title">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 20h9"></path>
+          <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+        </svg>
+        Deployment Configuration
+      </h2>
+      <p class="card-desc">
+        Set the first administrator, the topology and the data stores.
+      </p>
+      <div id="plan-error" class="alert alert-danger" style="display:none;"></div>
+
+      <form id="plan-form" novalidate>
+        <!-- Administrator Section -->
+        <h3 style="margin: 1rem 0 0.5rem; font-size: 1rem; color: var(--accent-cyan);">1. Initial Administrator</h3>
+        <div class="form-group">
+          <label for="admin-user">Administrator Username <span class="req" aria-hidden="true">*</span></label>
+          <input type="text" id="admin-user" required aria-required="true" autocomplete="username" placeholder="admin" value="admin">
+        </div>
+        <div class="form-group">
+          <label for="admin-pass">Administrator Password <span class="req" aria-hidden="true">*</span></label>
+          <input type="password" id="admin-pass" class="secret-input" required aria-required="true" autocomplete="new-password" aria-describedby="password-hint">
+          <div id="password-hint" class="field-hint">Use at least 10 characters with upper/lowercase, a number, and a symbol. It is never shown in the preview.</div>
+        </div>
+        <div class="form-group">
+          <label for="admin-pass-confirm">Confirm Administrator Password <span class="req" aria-hidden="true">*</span></label>
+          <input type="password" id="admin-pass-confirm" class="secret-input" required aria-required="true" autocomplete="new-password">
+        </div>
+
+        <!-- Deployment Topology -->
+        <h3 style="margin: 1.5rem 0 0.5rem; font-size: 1rem; color: var(--accent-cyan);">2. Topology & Allocation</h3>
+        <div class="form-group">
+          <label for="deploy-mode">Deployment Mode</label>
+          <select id="deploy-mode">
+            <option value="single_host">Single Ubuntu Host (All Services Local)</option>
+            <option value="distributed">Distributed Multi-Host (Custom Worker Nodes)</option>
+          </select>
+          <div id="deploy-mode-hint" class="field-hint" data-testid="deploy-mode-hint">
+            Single host needs Docker Engine and Docker Compose v2 installed on this machine.
+          </div>
+          <div hidden data-info-for="deploy-mode">Single host: this wizard installs and starts every service on this machine. The administrator you create here is the first sign-in account.</div>
+        </div>
+        <div class="form-group" id="ingest-vip-group">
+          <label for="ingest-vip">Ingest virtual IP (recommended)</label>
+          <input type="text" id="ingest-vip" data-testid="ingest-vip" spellcheck="false" autocomplete="off" placeholder="192.168.1.200/24">
+          <div hidden data-info-for="ingest-vip">Guardium (syslog and SNMP traps), Filebeat and other sources send to this address. Set it even on a single server: when a cluster is formed later the same address moves to a healthy server, so sources never need reconfiguring. It must be an unused address in this server's subnet; the prefix defaults to the interface's. Leave empty for no virtual IP. Requires ports bound to all addresses.</div>
+        </div>
+
+        <!-- Distributed Multi-Host Nodes Configuration -->
+        <div id="distributed-hosts-section" style="display:none; background: rgba(31,41,55,0.5); padding: 1rem; border-radius: 0.5rem; margin-bottom: 1rem;">
+          <h4 style="margin: 0 0 0.5rem; font-size: 0.9rem; color: var(--accent-cyan);">Target Ubuntu Hosts</h4>
+          <p style="font-size: 0.8rem; color: #9ca3af; margin-bottom: 0.75rem;">Remote Ubuntu servers reached over SSH. At least 2 hosts are required.</p>
+          <div id="hosts-container"></div>
+          <div style="display: flex; gap: 0.5rem; margin-top: 0.5rem;">
+            <button type="button" id="btn-add-host" class="btn btn-secondary" style="padding: 0.4rem 0.8rem; font-size: 0.85rem;">+ Add Host</button>
+            <button type="button" id="btn-probe-hosts" class="btn btn-secondary" style="padding: 0.4rem 0.8rem; font-size: 0.85rem;">Probe Remote Hosts</button>
+          </div>
+          <div id="hosts-probe-result" style="margin-top: 0.5rem; font-size: 0.8rem;"></div>
+        </div>
+
+        <!-- ClickHouse Database -->
+        <h3 id="h-clickhouse" style="margin: 1.5rem 0 0.5rem; font-size: 1rem; color: var(--accent-cyan);">3. ClickHouse Audit Store</h3>
+        <div class="form-group">
+          <label for="clickhouse-mode">ClickHouse Provisioning Mode</label>
+          <select id="clickhouse-mode">
+            <option value="new">Deploy New ClickHouse Instance (Bundled Container)</option>
+            <option value="existing">Connect to Existing ClickHouse Cluster</option>
+          </select>
+        </div>
+        <div id="existing-ch-fields" style="display:none; background: rgba(31,41,55,0.5); padding: 1rem; border-radius: 0.5rem; margin-bottom: 1rem;">
+          <div class="form-group">
+            <label for="ch-endpoint">ClickHouse Host / Endpoint <span class="req" aria-hidden="true">*</span></label>
+            <input type="text" id="ch-endpoint" value="127.0.0.1" placeholder="clickhouse.internal" aria-required="true">
+          </div>
+          <div style="display: flex; gap: 1rem;">
+            <div class="form-group" style="flex:1;">
+              <label for="ch-http-port">HTTP Port</label>
+              <input type="number" id="ch-http-port" value="8123">
+            </div>
+            <div class="form-group" style="flex:1;">
+              <label for="ch-native-port">Native Port</label>
+              <input type="number" id="ch-native-port" value="9000">
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="ch-database">Database Name</label>
+            <input type="text" id="ch-database" value="qubesight">
+          </div>
+          <div class="form-group">
+            <label for="ch-user">Username</label>
+            <input type="text" id="ch-user" value="default">
+          </div>
+          <div class="form-group">
+          <label for="ch-pass">Password <span class="req" aria-hidden="true">*</span></label>
+          <input type="password" id="ch-pass" class="secret-input" autocomplete="off" aria-required="true">
+          </div>
+          <button type="button" class="btn btn-secondary" id="btn-probe-db">
+            Test ClickHouse HTTP /ping
+          </button>
+          <div id="probe-db-result" style="margin-top: 0.5rem;"></div>
+        </div>
+
+        <!-- Data retention: hot (ClickHouse) / cold (Object Lock S3/MinIO) -->
+        <h3 id="h-cold" style="margin: 1.5rem 0 0.5rem; font-size: 1rem; color: var(--accent-cyan);">4. Data Retention (Hot / Cold)</h3>
+        <div id="cold-tier" data-testid="cold-tier" style="background: rgba(31,41,55,0.5); padding: 1rem; border-radius: 0.5rem; margin-bottom: 1rem;">
+          <div hidden data-info-for="h-cold">Hot data stays in ClickHouse for fast queries. In cold storage every 10-minute block is written as a Parquet file to an S3/MinIO bucket locked with Object Lock (COMPLIANCE): the proof of immutability, a backup and the query source for older data. The product creates the bucket on first start and reads this choice only then; afterwards it is managed in the interface.</div>
+          <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
+            <div class="form-group" style="flex:1; min-width: 160px;">
+              <label for="cold-hot-days">Hot data in ClickHouse (days)</label>
+              <input type="number" id="cold-hot-days" data-testid="cold-hot-days" min="7" max="3650" step="1" inputmode="numeric" value="365">
+              <div class="field-hint">At least 7 (default 365 = 1 year).</div>
+            </div>
+            <div class="form-group" style="flex:2; min-width: 240px;">
+              <label for="cold-mode">Cold storage</label>
+              <select id="cold-mode" data-testid="cold-mode">
+                <option value="local">Local MinIO on this server (Community)</option>
+                <option value="external">Object Lock S3/MinIO on another server (Enterprise)</option>
+                <option value="off">No cold storage (data stays in ClickHouse only)</option>
+              </select>
+              <div id="cold-mode-hint" class="field-hint"></div>
+            </div>
+          </div>
+          <div id="cold-settings">
+            <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
+              <div class="form-group" style="flex:1; min-width: 160px;">
+                <label for="cold-years">Lock period (years)</label>
+                <input type="number" id="cold-years" data-testid="cold-years" min="1" max="30" step="1" inputmode="numeric" value="5">
+                <div class="field-hint">1-30 (default 5).</div>
+              </div>
+              <div class="form-group" style="flex:2; min-width: 240px;">
+                <label for="cold-bucket">Bucket</label>
+                <input type="text" id="cold-bucket" data-testid="cold-bucket" spellcheck="false" autocomplete="off" placeholder="qubesight-worm">
+                <div class="field-hint">Created by the product with Object Lock enabled (default qubesight-worm).</div>
+              </div>
+            </div>
+            <div id="cold-external-fields" style="display:none;">
+              <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
+                <div class="form-group" style="flex:2; min-width: 240px;">
+                  <label for="cold-endpoint">Store endpoint (host:port) <span class="req" aria-hidden="true">*</span></label>
+                  <input type="text" id="cold-endpoint" data-testid="cold-endpoint" spellcheck="false" autocomplete="off" placeholder="192.0.2.183:9100">
+                  <div class="field-hint">IP or DNS name; the name cannot contain an underscore (S3 addressing rule).</div>
+                </div>
+                <div class="form-group" style="flex:1; min-width: 160px;">
+                  <label for="cold-secure"><input type="checkbox" id="cold-secure" data-testid="cold-secure"> Use HTTPS</label>
+                </div>
+              </div>
+              <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
+                <div class="form-group" style="flex:1; min-width: 200px;">
+                  <label for="cold-access-key">Access key <span class="req" aria-hidden="true">*</span></label>
+                  <input type="text" id="cold-access-key" data-testid="cold-access-key" spellcheck="false" autocomplete="off">
+                </div>
+                <div class="form-group" style="flex:1; min-width: 200px;">
+                  <label for="cold-secret-key">Secret key <span class="req" aria-hidden="true">*</span></label>
+                  <input type="password" id="cold-secret-key" class="secret-input" data-testid="cold-secret-key" autocomplete="new-password">
+                </div>
+              </div>
+            </div>
+            <div class="alert alert-warning" id="cold-lock-warning" data-testid="cold-lock-warning" style="margin-bottom: 0;"></div>
+          </div>
+        </div>
+
+        <!-- Backup location (same choice as install.sh --backup-location and the browser installer) -->
+        <div id="backup-location" data-testid="backup-location" style="background: rgba(31,41,55,0.5); padding: 1rem; border-radius: 0.5rem; margin-bottom: 1rem;">
+          <h4 id="h-backup" style="margin: 0 0 0.35rem; font-size: 0.9rem; color: var(--accent-cyan);">Backup location</h4>
+          <div hidden data-info-for="h-backup">The configuration backup, the ClickHouse backup (without the activity table) and the off-server copy of the activity logs go here, encrypted with the backup passphrase. With the locked store the logs are already there; with SFTP they are copied every day.</div>
+          <div class="form-group">
+            <label for="bk-location">Where should backups go?</label>
+            <select id="bk-location" data-testid="bk-location">
+              <option value="">Locked store if cold storage is on, otherwise choose later</option>
+              <option value="minio">Locked store (cold storage; the logs are already there)</option>
+              <option value="sftp">SFTP (any Linux server)</option>
+              <option value="none">Choose later (Backup and Disaster Recovery &rarr; Backup settings)</option>
+            </select>
+            <div id="bk-location-hint" class="field-hint"></div>
+          </div>
+          <div id="bk-sftp-fields" data-testid="bk-sftp-fields" style="display:none;">
+            <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
+              <div class="form-group" style="flex:2; min-width: 200px;">
+                <label for="bk-sftp-host">SFTP server (IP or name) <span class="req" aria-hidden="true">*</span></label>
+                <input type="text" id="bk-sftp-host" data-testid="bk-sftp-host" spellcheck="false" autocomplete="off" placeholder="192.0.2.50">
+              </div>
+              <div class="form-group" style="flex:1; min-width: 100px;">
+                <label for="bk-sftp-port">SSH port</label>
+                <input type="number" id="bk-sftp-port" data-testid="bk-sftp-port" min="1" max="65535" step="1" inputmode="numeric" value="22">
+              </div>
+            </div>
+            <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
+              <div class="form-group" style="flex:1; min-width: 160px;">
+                <label for="bk-sftp-user">User <span class="req" aria-hidden="true">*</span></label>
+                <input type="text" id="bk-sftp-user" data-testid="bk-sftp-user" spellcheck="false" autocomplete="off">
+              </div>
+              <div class="form-group" style="flex:2; min-width: 200px;">
+                <label for="bk-sftp-path">Backup directory (absolute) <span class="req" aria-hidden="true">*</span></label>
+                <input type="text" id="bk-sftp-path" data-testid="bk-sftp-path" spellcheck="false" autocomplete="off" value="/srv/qubesight-yedek">
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="bk-sftp-password">Password</label>
+              <div hidden data-info-for="bk-sftp-password">Leave the password empty if you give a private key.</div>
+              <input type="password" id="bk-sftp-password" class="secret-input" data-testid="bk-sftp-password" autocomplete="new-password">
+            </div>
+            <div class="form-group">
+              <label for="bk-sftp-key">Private key (unencrypted OpenSSH/PEM; optional)</label>
+              <textarea id="bk-sftp-key" class="secret-input" data-testid="bk-sftp-key" rows="3" spellcheck="false" autocomplete="off" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea>
+            </div>
+            <div class="form-group">
+              <label for="bk-sftp-host-key">Server key fingerprint (confirmed)</label>
+              <input type="text" id="bk-sftp-host-key" data-testid="bk-sftp-host-key" spellcheck="false" autocomplete="off" placeholder="SHA256:…">
+              <div class="field-hint">Click "Check connection": the wizard shows the key the server presents. Compare it on the server's console
+                (<code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code>) before trusting it; the password is never sent to an unconfirmed server key.</div>
+            </div>
+            <button type="button" class="btn btn-secondary" id="btn-bk-sftp-check" data-testid="bk-sftp-check">Check connection</button>
+            <button type="button" class="btn btn-secondary" id="btn-bk-sftp-trust" data-testid="bk-sftp-trust" style="display:none;">Trust this key</button>
+            <div id="bk-sftp-result" data-testid="bk-sftp-result" style="margin-top: 0.5rem;"></div>
+          </div>
+        </div>
+
+        <!-- Capacity & Resources -->
+        <h3 style="margin: 1.5rem 0 0.5rem; font-size: 1rem; color: var(--accent-cyan);">5. Capacity & Quotas</h3>
+        <div id="expected-load" data-testid="expected-load" style="background: rgba(31,41,55,0.5); padding: 1rem; border-radius: 0.5rem; margin-bottom: 1rem;">
+          <h4 id="h-load" style="margin: 0 0 0.35rem; font-size: 0.9rem; color: var(--accent-cyan);">Expected load (optional)</h4>
+          <div hidden data-info-for="h-load">How many events per second do you expect? The wizard calculates the environment (worker, ClickHouse, Vector, disk) from capacity measured in the lab (docs/PERFORMANCE.md) and can fill the fields below. After installation, <strong>Settings &rarr; Benchmark</strong> measures the real rate of this machine and compares it with this target.</div>
+          <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
+            <div class="form-group" style="flex:1; min-width: 160px;">
+              <label for="expected-tps">Expected events per second (TPS)</label>
+              <input type="number" id="expected-tps" min="1" max="1000000" step="1" inputmode="numeric" placeholder="5000">
+            </div>
+            <div class="form-group" style="flex:1; min-width: 200px;">
+              <label for="ingest-path">Ingest path</label>
+              <select id="ingest-path">
+                <option value="syslog">Guardium / syslog (parsed by Vector)</option>
+                <option value="kafka">Filebeat, Event Hub, Kinesis, direct Kafka</option>
+              </select>
+            </div>
+            <div class="form-group" style="flex:1; min-width: 200px;">
+              <label for="sql-profile">SQL type</label>
+              <select id="sql-profile">
+                <option value="simple">Short SQL (typical)</option>
+                <option value="heavy">Long / bulk SQL (ORM, bulk INSERT, large IN lists)</option>
+              </select>
+            </div>
+          </div>
+          <button type="button" class="btn btn-secondary" id="btn-capacity-calc" data-testid="capacity-calc">Calculate recommended environment</button>
+          <div id="capacity-result" data-testid="capacity-result" style="margin-top: 0.75rem;"></div>
+        </div>
+        <div style="display: flex; gap: 1rem;">
+          <div class="form-group" style="flex:1;">
+            <label for="storage-size">ClickHouse Storage (Unconstrained)</label>
+            <input type="text" id="storage-size" value="500Gi" placeholder="e.g. 500Gi, 2Ti, 10Ti, 50Ti">
+          </div>
+          <div class="form-group" style="flex:1;">
+            <label for="retention-days">Retention (Days)</label>
+            <input type="number" id="retention-days" value="365">
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="scratch-size">Worker Scratch Disk Quota</label>
+          <input type="text" id="scratch-size" value="50Gi" placeholder="e.g. 50Gi, 100Gi">
+        </div>
+        <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
+          <div class="form-group" style="flex:1; min-width: 140px;">
+            <label for="control-plane-cpu">Control Plane CPU</label>
+            <input type="text" id="control-plane-cpu" value="1" placeholder="e.g. 500m, 1">
+          </div>
+          <div class="form-group" style="flex:1; min-width: 140px;">
+            <label for="control-plane-memory">Control Plane Memory</label>
+            <input type="text" id="control-plane-memory" value="2Gi" placeholder="e.g. 2Gi, 4Gi">
+          </div>
+          <div class="form-group" style="flex:1; min-width: 140px;">
+            <label for="worker-cpu">Worker CPU</label>
+            <input type="text" id="worker-cpu" value="2" placeholder="e.g. 2, 4">
+          </div>
+          <div class="form-group" style="flex:1; min-width: 140px;">
+            <label for="worker-memory">Worker Memory</label>
+            <input type="text" id="worker-memory" value="4Gi" placeholder="e.g. 4Gi, 8Gi">
+          </div>
+          <div class="form-group" style="flex:1; min-width: 140px;">
+            <label for="metadata-db-storage-size">Metadata DB Storage</label>
+            <input type="text" id="metadata-db-storage-size" value="20Gi" placeholder="e.g. 20Gi, 50Gi">
+          </div>
+        </div>
+        <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
+          <div class="form-group" style="flex:1; min-width: 140px;">
+            <label for="ch-cpu">ClickHouse CPU (optional)</label>
+            <input type="text" id="ch-cpu" placeholder="stack default" autocomplete="off">
+          </div>
+          <div class="form-group" style="flex:1; min-width: 140px;">
+            <label for="ch-memory">ClickHouse Memory (optional)</label>
+            <input type="text" id="ch-memory" placeholder="stack default" autocomplete="off">
+          </div>
+          <div class="form-group" style="flex:1; min-width: 140px;">
+            <label for="vector-cpu">Vector CPU (optional)</label>
+            <input type="text" id="vector-cpu" placeholder="stack default" autocomplete="off">
+          </div>
+          <div class="form-group" style="flex:1; min-width: 140px;">
+            <label for="vector-memory">Vector Memory (optional)</label>
+            <input type="text" id="vector-memory" placeholder="stack default" autocomplete="off">
+          </div>
+        </div>
+
+        <button type="submit" class="btn btn-primary" id="btn-preview-plan" style="margin-top: 1rem;">
+          Review Plan & Generate Preview
+        </button>
+      </form>
+    </div>
+
+    <!-- Step 6: Plan Preview Card -->
+    <div class="card" id="card-plan-preview" style="display:none;">
+      <h2 class="card-title">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+          <polyline points="14 2 14 8 20 8"></polyline>
+          <line x1="16" y1="13" x2="8" y2="13"></line>
+          <line x1="16" y1="17" x2="8" y2="17"></line>
+          <polyline points="10 9 9 9 8 9"></polyline>
+        </svg>
+        Installation Plan Preview
+      </h2>
+      <p class="card-desc">
+        Review the plan. Passwords and credentials are masked.
+      </p>
+      <div class="preview-note" data-testid="preview-redaction-note">Credentials are retained only by the server for this apply session and are never rendered here.</div>
+      <div class="code-box" id="preview-json" data-testid="preview-json" style="margin-bottom: 1.25rem;"></div>
+      <div style="display:flex; gap:1rem;">
+        <button class="btn btn-primary" id="btn-apply-plan" data-testid="apply-plan">
+          Apply Plan & Start Bootstrap
+        </button>
+        <button class="btn btn-secondary" id="btn-edit-plan">
+          Back to Edit
+        </button>
+      </div>
+    </div>
+
+    <!-- Step 7: Progress & Status Card -->
+    <div class="card" id="card-progress" style="display:none;">
+      <h2 class="card-title">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="10"></circle>
+          <polyline points="12 6 12 12 14 14"></polyline>
+        </svg>
+        Bootstrap Execution Progress
+      </h2>
+      <p class="card-desc" id="progress-desc">
+        Privileged executor is applying the bounded bootstrap operations...
+      </p>
+      <!-- Progress Bar -->
+      <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Bootstrap progress">
+        <div id="progress-bar-fill" style="width:0%;"></div>
+      </div>
+      <div style="display:flex; justify-content:space-between; font-size:0.8rem; margin-bottom:1rem;">
+        <span id="progress-step-label" style="font-family:var(--font-mono); color:var(--accent-cyan);">Initializing...</span>
+        <span id="progress-percent-label" style="font-family:var(--font-mono); font-weight:bold;">0%</span>
+      </div>
+      <div class="code-box" id="progress-events" style="max-height: 250px; overflow-y: auto;"></div>
+
+      <div id="resume-box" class="alert alert-warning" style="display:none; margin-top:1rem;">
+        <span id="resume-message">The previous attempt can be resumed from its durable journal.</span>
+        <button class="btn btn-secondary" id="btn-resume-plan" type="button">Resume installation</button>
+      </div>
+
+      <div id="setup-complete-box" style="display:none; margin-top:1.5rem;" class="alert alert-info">
+        <h4 style="font-size:1.05rem; font-weight:bold; margin-bottom:0.35rem;">Qubesight Enterprise Setup Completed</h4>
+        <p id="setup-complete-text" style="margin-bottom:0.75rem;">
+          Initial administrator created and metadata store secured. The setup wizard has been permanently locked.
+        </p>
+        <a href="/" id="link-goto-app" class="btn btn-primary" style="text-decoration:none;">
+          Launch Qubesight Console
+        </a>
+      </div>
+    </div>
+  </main>
+
+  <!-- Setup Token Authentication Modal -->
+  <div id="auth-modal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.8); z-index:9999; align-items:center; justify-content:center;">
+    <div style="background:var(--bg-card); border:1px solid var(--border-color); border-radius:0.75rem; padding:2rem; max-width:480px; width:90%; margin: 10vh auto;">
+      <h3 style="margin-bottom:0.75rem; font-size:1.2rem;">Setup Token Required</h3>
+      <p style="color:var(--text-muted); font-size:0.875rem; margin-bottom:1.25rem;">
+        Enter the one-time setup token from the protected bootstrap token file created when <code>qubesight-setup</code> was launched.
+      </p>
+      <form id="token-form">
+        <div class="form-group">
+          <input type="password" id="input-token" required autocomplete="off" placeholder="32-byte bootstrap token" style="font-family:var(--font-mono);">
+        </div>
+        <div id="auth-error" class="alert alert-danger" style="display:none;"></div>
+        <button type="submit" class="btn btn-primary" style="width:100%;">Authenticate Session</button>
+      </form>
+    </div>
+  </div>
+
+  <footer>
+    Qubesight Enterprise Offline Installer &bull; Zero External Network Egress &bull; Self-Contained Assets
+  </footer>
+
+  <script src="/web/setup.js"></script>
+</body>
+</html>

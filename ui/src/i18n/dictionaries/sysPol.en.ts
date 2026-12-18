@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: BUSL-1.1
+// Copyright (c) FK Labs LLC. Licensed under the Business Source License 1.1; see LICENSE in the repository root.
+
+// sysPol - English fragment (Pipeline system rule lists: Parsing -> Your rules, Storage rules -> Raw-text rules, Threats and marking -> Critical marking; src/components/pipeline/SystemRulesView.tsx).
+// Key tree must match sysPol.tr.ts exactly. Policy types (IGNORE, PARSER_RULE, SYSTEM_ALERT, DB_ALERT etc.) are backend values;
+// they are shown by their types.* names, an unknown type is shown raw. Type list: src/components/pipeline/systemPolicyTypes.ts.
+export default {
+  sysPol: {
+    newPolicy: 'New rule',
+    scopeHint: {
+      parse: 'Your rules that split syslog lines into fields (after the built-in LEEF parser, newest first, first match wins). Mapped keys go to columns (DB user, SQL…); unmapped keys go to “Additional info” (additional_info).',
+      raw: 'Ignore rules that look at the RAW TEXT of a line: a matching line is not stored, parsed or not, and is counted under the rule name (Flow). To ignore by fields (user, IP…) an ingest policy is the better tool.',
+      alert: 'Writes a matching event with severity CRITICAL and risk 100 at ingest (red “risk” tag in Diagnostics). The condition is JSON: query_category, db_user, client_ip, affected_tables. It never prevents storing; for alert e-mails use Assurance Center → Alerts and Notifications.',
+    },
+    scopeTitle: { parse: 'Parse rules', raw: 'Raw-text rules', alert: 'Critical marking' },
+    newIn: { parse: 'Manual rule', raw: 'New raw-text rule', alert: 'New marking rule' },
+    emptyIn: {
+      parse: 'No parse rules yet. Teach a format from Unrecognized logs or use the wizard.',
+      raw: 'No raw-text rules: nothing is ignored at this layer.',
+      alert: 'No critical marking rules.',
+    },
+    reprocess: 'Reprocess queued lines with this rule',
+    reprocessShort: 'Reprocess queue',
+    reprocessing: 'Reprocessing',
+    count: '{n} rules',
+    actionsFor: 'Actions for {name}',
+    reprocessTitle: 'Reprocess queued lines',
+    reprocessBody: 'The {n} lines in the Unrecognized logs queue that match “{name}” are read with this rule and STORED as events with the time they first arrived. A line leaves the queue only after it is written to the event table, and it is never written twice. Lines that do not match stay in the queue. This takes up to 1.5 minutes.',
+    reprocessNone: 'No queued line matches this rule.',
+    reprocessResult: '{written} lines stored as events, {remaining} lines stay in the queue because they do not match.',
+    reprocessPending: '{n} lines were not processed yet: they are still in the queue (not lost), try again shortly.',
+    reprocessPendingOne: '1 line was not processed yet: it is still in the queue (not lost), try again shortly.',
+    reprocessFailed: 'Not reprocessed',
+    inert: 'no effect',
+    inertHint: 'This legacy rule type does nothing (Vector set a tag that nothing read). You can delete it.',
+    searchPlaceholder: 'Search rules…',
+    noMatch: 'No rule matches the search.',
+    editPolicy: 'Edit rule',
+    deletePolicy: 'Delete rule',
+    example: 'Example',
+    cancel: 'Cancel',
+    saving: 'Saving…',
+    savePolicy: 'Save rule',
+    confirmDeleteTitle: 'Delete this rule?',
+    confirmDelete: 'The rule "{name}" is deleted. This cannot be undone.',
+    deleted: 'Rule "{name}" deleted.',
+    loadFailed: 'Could not load the rules.',
+    loadInvalid: 'Unexpected response from the server.',
+    deleteFailed: 'Failed to delete the rule',
+    deleteError: 'Error deleting the rule',
+    createFailed: 'Failed to create the rule',
+    updateFailed: 'Failed to update the rule',
+    createError: 'Error creating the rule',
+    updateError: 'Error updating the rule',
+    types: {
+      PARSER_RULE: 'Parser rule',
+      IGNORE: 'Raw-text ignore',
+      SYSTEM_ALERT: 'System alert (legacy)',
+      SYSTEM_INFO: 'System info (legacy)',
+      SYSTEM_EVENT: 'Legitimate system event (legacy)',
+      DB_ALERT: 'Database alert',
+      DB_RULE: 'Legacy database rule (not applied)',
+    },
+  },
+};

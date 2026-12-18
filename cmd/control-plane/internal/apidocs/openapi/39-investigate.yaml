@@ -1,0 +1,325 @@
+tags:
+  - name: Investigate
+    description: |
+      Investigation of one database activity from the Security dashboard (Community; the large model is Enterprise). Evidence is
+      collected by code from the hot tier: the focal event (E1), the timeline of the same user or client around it (T*, ±window),
+      the same session (Q*), window statistics and the user's previous 14 days (B: hourly baseline, new client / program / database /
+      operation class, off-hours), sensitive objects touched (S*, sensitive catalog), change-ticket matches (K*, Enterprise) and
+      threat signals of the user and program (G*). With `ai: true` the assistant's model (the active large model, else the local
+      model) writes a short assessment from that evidence only: verdict, confidence, summary, findings that cite evidence ids
+      (unknown ids are removed) and next steps. When the active provider masks literals, SQL values reach it as `?`.
+paths:
+  /api/v1/analysis/investigate:
+    post:
+      tags: [Investigate]
+      operationId: investigateActivity
+      summary: Collect evidence (and optionally an AI assessment) for one activity
+      description: |
+        Read-only (also allowed for auditors). Evidence is cached for 3 minutes per subject, so a first call without `ai` and a
+        second with `ai: true` read the database once. The AI part follows the assistant's concurrency limit (429 with Retry-After);
+        when the model is unavailable the evidence is still returned with `ai_error`.
+
+        Side effects: writes an `investigation_run` self-audit record (user, client, model, verdict). Roles: admin, analyst, dba,
+        auditor. Capability: `analytics`.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [time]
+              properties:
+                time: {type: string, description: 'Event time (RFC 3339 or "YYYY-MM-DD HH:MM:SS", UTC).'}
+                user: {type: string}
+                ip: {type: string}
+                server: {type: string}
+                db: {type: string}
+                session_id: {type: string}
+                program: {type: string}
+                verb: {type: string}
+                objects: {type: string}
+                sql: {type: string, maxLength: 4000}
+                key: {type: string, description: Security dashboard detection key.}
+                title: {type: string}
+                window_minutes: {type: integer, minimum: 1, maximum: 1440, default: 120}
+                ai: {type: boolean}
+                lang: {type: string, enum: [tr, en]}
+      responses:
+        '200':
+          description: Evidence, and the assessment when requested.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  evidence:
+                    type: object
+                    properties:
+                      subject: {type: object}
+                      from: {type: string, format: date-time}
+                      to: {type: string, format: date-time}
+                      focal: {type: object}
+                      timeline:
+                        type: array
+                        items: {type: object}
+                      session:
+                        type: array
+                        items: {type: object}
+                      stats: {type: object}
+                      sensitive:
+                        type: array
+                        items: {type: object}
+                      changes:
+                        type: array
+                        items: {type: object}
+                      signals:
+                        type: array
+                        items: {type: object}
+                      notes:
+                        type: array
+                        items: {type: object}
+                      report: {type: object, description: Report template, parameters and range for "Open in report".}
+                  assessment:
+                    type: object
+                    properties:
+                      verdict: {type: string, enum: [benign, suspicious, malicious, needs_more_info]}
+                      confidence: {type: string, enum: [low, medium, high]}
+                      summary: {type: string}
+                      findings:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            text: {type: string}
+                            evidence:
+                              type: array
+                              items: {type: string}
+                      next_steps:
+                        type: array
+                        items: {type: string}
+                  llm: {type: object, description: Which model answered (source, provider, model, fallback).}
+                  ai_error: {type: object, description: tr / en message when the assessment failed.}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          description: Another question or assessment of this user is running, or the assistant is busy.
+        '502':
+          description: Evidence could not be read (ClickHouse).
+  /api/v1/assurance/alerts/{id}/explain:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 'Alert id.'
+        schema:
+          type: integer
+          format: int64
+      - name: lang
+        in: query
+        required: false
+        description: 'GET only: language of the cached explanation (tr default).'
+        schema: {type: string, enum: [tr, en]}
+    get:
+      tags: [Investigate]
+      operationId: assuranceGetAlertExplanation
+      summary: Get the cached AI explanation of an alert
+      description: |
+        Returns the explanation already generated for this alert in this language, or `{"cached": false}`. Looked up first in the
+        memory of the answering node (24 hours, keyed by event count and last seen), then in the persisted store (2.0.139: one stored
+        explanation per alert and language, shared by all nodes and kept over restarts; written by a click and by the background
+        pre-fill, see `/api/v1/assurance/alerts/explain-prefill`). A stored explanation is treated as stale, and not returned, when the
+        alert's event count grew by the pre-fill recompute threshold (default 50 %, at least 5 events). `explanation.auto` is true when
+        the background pre-fill prepared it. Never calls a model.
+
+        Roles: admin, analyst, dba, auditor. Capability: `alerts`.
+      responses:
+        '200':
+          description: Cached explanation or an empty marker.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cached: {type: boolean}
+                  explanation:
+                    $ref: '#/components/schemas/AlertExplanation'
+                  active_model:
+                    type: object
+                    description: 'The model that would answer now (shown while the explanation loads): source local or external, provider name, model.'
+                    properties:
+                      source: {type: string, enum: [local, external]}
+                      provider: {type: string}
+                      model: {type: string}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [Investigate]
+      operationId: assuranceExplainAlert
+      summary: Explain an alert with AI (Community)
+      description: |
+        Maps the alert (rule kind, fingerprint, subject fields, evidence window) to the Investigate subject. For person-activity kinds
+        (object_op, priv_change, audit_disable, login_burst, mass_read, off_hours, sensitive_read, guardium_alert, security_detection, change_unapproved)
+        the Investigate evidence is collected by code and the model only narrates it; platform, health and source alerts send the alert
+        facts only and are explained as platform problems. Alert text and evidence are untrusted data: they are delimited in the prompt,
+        SQL-bearing fields never go into the facts block, the answer is bound to a fixed schema (summary, why it matters, 2-4 next
+        steps) and cleaned by code (no links or markup). The model path is the same as Investigate: the active large model (Enterprise)
+        with literal masking per provider policy, else the embedded local model with its small budgets.
+
+        Fact check: every SQL verb, object/user/address identifier and number the model's summary and why-it-matters state must appear in the facts sent to it; a sentence with an unsupported fact is dropped (all dropped = rule-based text, with a note). Clock times are labelled UTC.
+
+        When no model answers (unavailable, busy, timeout, malformed answer) the response is a rule-based template built from the
+        rule kind and the evidence facts, with `mode: rule_based` and a `note`; it is not cached. Model answers are cached per alert
+        and language (node memory, and persisted with e-mail addresses and valid national id numbers replaced by tokens);
+        `refresh: true` bypasses the cache.
+
+        Side effects: writes an `alert_explain` self-audit record. Roles: admin, analyst, dba, auditor. Capabilities: `alerts` and `analytics`.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                lang: {type: string, enum: [tr, en], default: tr}
+                refresh: {type: boolean, default: false}
+      responses:
+        '200':
+          description: The explanation.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cached: {type: boolean}
+                  explanation:
+                    $ref: '#/components/schemas/AlertExplanation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/assurance/alerts/explain-prefill:
+    get:
+      tags: [Investigate]
+      operationId: assuranceGetAlertExplainPrefill
+      summary: Background pre-fill of alert explanations - settings and status
+      description: |
+        2.0.139. When enabled, a background job computes the same explanation `POST /api/v1/assurance/alerts/{id}/explain` would compute
+        for new open alerts of the selected kinds and minimum severity, and stores it, so opening the alert shows it at once. OFF by
+        default. Engine `local` (default) uses the embedded local model only: nothing leaves the installation even when a large model is
+        active. Engine `active` uses the active large model (Enterprise) with exactly the interactive data policy and masking, falling
+        back to the local model. Local inference runs at background priority: a user request pre-empts it (the running inference is
+        cancelled and re-queued). Caps: `max_per_hour` model calls per hour across the cluster (recomputations count), the round is
+        skipped while more than `max_queue` requests wait for the local model, and a stored explanation is recomputed only when the
+        alert's event count grew by `regrow_pct` percent (at least 5 events). One node of a cluster runs the job (cluster lock).
+        Every pre-fill writes an `alert_explain_prefilled` self-audit record (actor `system`).
+
+        Roles: admin, analyst, dba, auditor. Capability: `alerts`.
+      responses:
+        '200':
+          description: Settings and status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertExplainPrefillView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags: [Investigate]
+      operationId: assuranceSetAlertExplainPrefill
+      summary: Change the background pre-fill settings (admin)
+      description: |
+        Replaces the settings. Invalid values return 400 with a Turkish and English message. Engine `active` needs the Enterprise
+        edition. Side effects: writes an `alert_explain_prefill_changed` self-audit record. Roles: admin. Capability: `alerts`.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertExplainPrefillSettings'
+      responses:
+        '200':
+          description: Saved; the new settings and status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertExplainPrefillView'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+components:
+  schemas:
+    AlertExplainPrefillSettings:
+      type: object
+      properties:
+        enabled: {type: boolean, default: false}
+        engine: {type: string, enum: [local, active], default: local}
+        kinds: {type: array, items: {type: string}, description: 'Alert kinds; empty = person-activity kinds.'}
+        min_severity: {type: string, enum: [low, medium, high, critical], default: medium}
+        max_per_hour: {type: integer, minimum: 1, maximum: 120, default: 12}
+        max_queue: {type: integer, minimum: 0, maximum: 24, default: 2, description: 'Skip the round while more requests than this wait for the local model.'}
+        regrow_pct: {type: integer, minimum: 10, maximum: 1000, default: 50}
+        langs: {type: array, items: {type: string, enum: [tr, en]}, description: 'Languages to prepare; empty = the notification language.'}
+        updated_by: {type: string, readOnly: true}
+        updated_at: {type: string, format: date-time, readOnly: true}
+    AlertExplainPrefillView:
+      type: object
+      properties:
+        settings:
+          $ref: '#/components/schemas/AlertExplainPrefillSettings'
+        status:
+          type: object
+          description: Last round on the answering node.
+          properties:
+            last_run_at: {type: string, format: date-time}
+            prepared_last_run: {type: integer}
+            skipped: {type: string, enum: ['', cap, queue, no_assistant, disabled]}
+            error: {type: string}
+        prepared_last_hour: {type: integer}
+        external_active: {type: boolean}
+        kinds: {type: array, items: {type: string}}
+        default_kinds: {type: array, items: {type: string}}
+    AlertExplanation:
+      type: object
+      properties:
+        alert_id: {type: integer, format: int64}
+        kind: {type: string, description: Rule kind (inferred from the evidence when the rule was deleted).}
+        class: {type: string, enum: [activity, report, platform]}
+        mode: {type: string, enum: [ai, rule_based]}
+        lang: {type: string, enum: [tr, en]}
+        summary: {type: string}
+        why_it_matters: {type: string}
+        next_steps:
+          type: array
+          minItems: 2
+          maxItems: 4
+          items: {type: string}
+        model: {type: object, description: Which model answered (source, provider, model, fallback); absent for rule_based.}
+        note: {type: object, description: 'tr / en reason shown when the result is rule-based or partial.'}
+        subject: {type: object, description: 'Investigate subject derived from the alert (person-activity kinds only); the UI opens the Investigate chat with it.'}
+        person: {type: string, description: Database account behind the alert; used by "Open ticket for the person".}
+        report_href: {type: string, description: 'Reports deep link with the same filters (relative URL).'}
+        generated_at: {type: string, format: date-time}
+        cached: {type: boolean}
+        auto: {type: boolean, description: 'True when the background pre-fill prepared this explanation (the UI says "prepared automatically at <generated_at> by <model>").'}
+        basis_event_count: {type: integer, format: int64, description: Alert event count the explanation was computed from (staleness check).}

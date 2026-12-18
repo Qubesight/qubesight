@@ -1,0 +1,1073 @@
+tags:
+  - name: Sensitive Data Groups
+    description: |
+      Groups of sensitive database objects (Assurance Center → Groups). Labels (PII, PCI, PHI, FIN, CRED) and regulations say what the
+      data is and come from discovery; groups say where policy applies. QubeSight ships built-in dynamic groups: classes (PII, PCI, PHI,
+      FIN, CRED), regulations (KVKK, GDPR, PCI DSS, HIPAA, BDDK, SOX) and levels (all medium+, high+, critical). Users add their own
+      groups: dynamic (own rule: labels, regulation prefixes, minimum level, database/object name patterns) or static (members by hand).
+
+      A dynamic group's membership is recomputed from the sensitive-data catalog after every reclassification (daily scan, log
+      discovery, manual label): a newly classified object joins the matching groups at once (alert scope is updated at once) and is
+      marked `is_new` until someone reviews it (the members found by a group's first synchronisation are its baseline and are not marked new; history action `populated`). Members that no longer match are removed. Every change is written to the group
+      history and the membership is mirrored to ClickHouse (`qs_group_objects`). The sensitive-object alert rules (`object_op`,
+      `mass_read`, `off_hours`, `sensitive_read`) accept a `groups` parameter (group ids); when set, the rule fires only for members of those groups
+      instead of applying the `min_level` threshold. The alert fields, evidence and syslog/CEF message carry `Grup` / `groups` (every group of the object, built-ins in definition order) and, for a group-scoped rule, `Kapsam` / `scope_groups` (the rule's groups that matched).
+      Rows restored from Guardium archives never raise alerts; they are reported only. In reports (`/api/v1/guardium/reports/execute`)
+      the object filter accepts `group:<group name>` / `!group:<group name>` with a sensitive-data group (Turkish or English name): a row
+      matches when one of its objects, in the same database, is a member.
+
+      Reads: admin, auditor, analyst, dba. Writes: admin (review: admin, auditor). Capability: `audit_logs`. Every write goes to the
+      self-audit trail (`sensitive_group_*`). Built-in groups cannot be changed or deleted (409); a group used by an alert rule cannot
+      be deleted (400).
+paths:
+  /api/v1/assurance/groups:
+    get:
+      tags: [Sensitive Data Groups]
+      operationId: sensitiveGroupsList
+      summary: List sensitive-data groups
+      description: Built-in groups first. Ensures the built-in groups exist. `used_by` lists the alert rules that use the group as scope.
+      responses:
+        '200':
+          description: Groups.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  groups:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SensitiveGroup'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/AssuranceServiceUnavailable'
+    post:
+      tags: [Sensitive Data Groups]
+      operationId: sensitiveGroupCreate
+      summary: Create a group
+      description: |
+        `kind=dynamic` needs a rule with at least one condition and fills its members right away; `kind=static` starts empty. Names are
+        unique (case and Turkish I/ı insensitive). Side effects: `sensitive_group_created` self-audit record, group history.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SensitiveGroupInput'
+            example:
+              name: KVKK özel nitelikli
+              kind: dynamic
+              rule:
+                regulations: [KVKK Md.6]
+      responses:
+        '200':
+          description: Created group.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SensitiveGroup'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/assurance/groups/refresh:
+    post:
+      tags: [Sensitive Data Groups]
+      operationId: sensitiveGroupsRefresh
+      summary: Recompute dynamic group membership now
+      description: |
+        Normally runs after every reclassification. Side effects: `sensitive_groups_refreshed` self-audit record, group history.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SensitiveGroupSyncResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/assurance/groups/history:
+    get:
+      tags: [Sensitive Data Groups]
+      operationId: sensitiveGroupsHistory
+      summary: Group history (all groups)
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 200
+        - name: offset
+          in: query
+          required: false
+          description: Rows to skip (paging; use with limit). The response total is the number of rows matching the filter.
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: from
+          in: query
+          required: false
+          description: Start of the time range (inclusive), RFC 3339 or YYYY-MM-DD[THH:MM] in UTC. Without it the list covers the last 1 year before `to` (or now); there is no all-time window.
+          schema:
+            type: string
+        - name: to
+          in: query
+          required: false
+          description: End of the time range (exclusive), RFC 3339 or YYYY-MM-DD[THH:MM] in UTC.
+          schema:
+            type: string
+        - name: action
+          in: query
+          required: false
+          description: Only this action.
+          schema:
+            type: string
+            enum: [created, populated, updated, deleted, added, removed, reviewed, false_positive, fp_restored, pinned, unpinned]
+        - name: q
+          in: query
+          required: false
+          description: Case-insensitive substring match on database.object, group name or actor.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: History, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SensitiveGroupHistory'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/assurance/groups/{id}:
+    parameters:
+      - $ref: '#/components/parameters/SensitiveGroupID'
+    get:
+      tags: [Sensitive Data Groups]
+      operationId: sensitiveGroupGet
+      summary: Group detail with members
+      description: Members, new (unreviewed) first.
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: Substring match on database or object name.
+          schema:
+            type: string
+        - name: new
+          in: query
+          required: false
+          description: '`1` = only unreviewed members.'
+          schema:
+            type: string
+        - name: pinned
+          in: query
+          required: false
+          description: '`1` = only members added by hand (in a dynamic group: pinned members).'
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 200
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Group and members.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  group:
+                    $ref: '#/components/schemas/SensitiveGroup'
+                  total:
+                    type: integer
+                    format: int64
+                  members:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SensitiveGroupMember'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Sensitive Data Groups]
+      operationId: sensitiveGroupUpdate
+      summary: Update a user group
+      description: Name, English name, notes and (dynamic groups) the rule; the kind does not change. A dynamic group is re-filled at once. Built-in groups → 409.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SensitiveGroupInput'
+      responses:
+        '200':
+          description: Updated group.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SensitiveGroup'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    delete:
+      tags: [Sensitive Data Groups]
+      operationId: sensitiveGroupDelete
+      summary: Delete a user group
+      description: Refused for built-in groups (409) and for groups used by an alert rule (400, names the rules).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Deleted.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/assurance/groups/{id}/members:
+    parameters:
+      - $ref: '#/components/parameters/SensitiveGroupID'
+    post:
+      tags: [Sensitive Data Groups]
+      operationId: sensitiveGroupAddMembers
+      summary: Add objects to a static group
+      description: Up to 500 objects; level, labels and regulations are copied from the catalog when the object is classified. Dynamic groups → 409.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SensitiveGroupMembersBody'
+      responses:
+        '200':
+          description: Number of objects added.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SensitiveGroupCount'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    delete:
+      tags: [Sensitive Data Groups]
+      operationId: sensitiveGroupRemoveMembers
+      summary: Remove objects from a static group
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SensitiveGroupMembersBody'
+      responses:
+        '200':
+          description: Number of objects removed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SensitiveGroupCount'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/assurance/groups/{id}/pins:
+    parameters:
+      - $ref: '#/components/parameters/SensitiveGroupID'
+    post:
+      tags: [Sensitive Data Groups]
+      operationId: sensitiveGroupPinMembers
+      summary: Add objects to a dynamic group by hand (pin)
+      description: |
+        Pins objects (up to 500) to a dynamic group, built-in groups included. A pinned member stays in the group regardless of the
+        rule and of every sync/reclassification (shown as "added by hand" with who and when). A member that came from the rule is
+        converted to a pinned member; an object that is not a member is added (level, labels and regulations are copied from the
+        catalog when the object is classified). An object that is marked as false positive in this group is pinned only with
+        `clear_false_positives: true` (the mark is removed); otherwise nothing is written and the answer is 409 with
+        `code: false_positive_conflict` and the conflicting objects. Static groups → 409 (their members are managed by hand already).
+        Audited (`sensitive_group_member_pinned`), group history action `pinned`. Role: admin.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [members]
+              properties:
+                clear_false_positives:
+                  type: boolean
+                  default: false
+                  description: Confirms that false-positive marks of the selected objects are removed.
+                members:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: object
+                    required: [object]
+                    properties:
+                      db_name:
+                        type: string
+                      object:
+                        type: string
+      responses:
+        '200':
+          description: Pin result.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count:
+                    type: integer
+                    description: Objects pinned now.
+                  already:
+                    type: integer
+                    description: Objects that were pinned already.
+                  fp_cleared:
+                    type: array
+                    description: Objects whose false-positive mark was removed (db.object).
+                    items:
+                      type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Static group, or a false-positive conflict (`code`, `conflicts`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SensitiveGroupConflict'
+    delete:
+      tags: [Sensitive Data Groups]
+      operationId: sensitiveGroupUnpinMembers
+      summary: Remove the pin of dynamic-group members
+      description: |
+        The rule decides again: a member that matches the rule today stays in the group as a rule member, one that does not is
+        removed. Objects that are not pinned are skipped. Audited (`sensitive_group_member_unpinned`), group history action
+        `unpinned` (details.result `kept_by_rule` | `removed`). Role: admin.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SensitiveGroupMembersBody'
+      responses:
+        '200':
+          description: Unpin result.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count:
+                    type: integer
+                  kept_by_rule:
+                    type: integer
+                  removed:
+                    type: integer
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/assurance/groups/{id}/review:
+    parameters:
+      - $ref: '#/components/parameters/SensitiveGroupID'
+    post:
+      tags: [Sensitive Data Groups]
+      operationId: sensitiveGroupReview
+      summary: Mark new members as reviewed
+      description: |
+        Without a body every new member of the group is marked; with `members` only those. Roles: admin (the auditor role stays read-only: marking stores state).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SensitiveGroupMembersBody'
+      responses:
+        '200':
+          description: Number of members marked.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SensitiveGroupCount'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/assurance/command-groups:
+    get:
+      tags: [Sensitive Data Groups]
+      operationId: commandGroupsList
+      summary: Command groups (DML, DDL, DCL …) and their members
+      description: |
+        The command classes used by reports (SELECT, DML, DDL, DCL, TCL, EXEC, SESSION, PROC, ADMIN) with the operation classes they
+        group (DML = INSERT + UPDATE + DELETE, DDL includes TRUNCATE) and every member: built-in words, prefixes and patterns, plus the
+        verbs an administrator assigned (`kind: custom`). A built-in word moved to another group carries `moved_to`. Roles: every group
+        reader.
+      responses:
+        '200':
+          description: Command groups.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  op_classes:
+                    type: array
+                    items:
+                      type: string
+                  overrides:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CommandOverride'
+                  groups:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        class:
+                          type: string
+                        op_classes:
+                          type: array
+                          items:
+                            type: string
+                        custom:
+                          type: integer
+                        moved_away:
+                          type: integer
+                        words:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              word:
+                                type: string
+                              op_class:
+                                type: string
+                              kind:
+                                type: string
+                                enum: [word, prefix, pattern, custom]
+                              moved_to:
+                                type: string
+                              by:
+                                type: string
+                              at:
+                                type: string
+                                format: date-time
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/assurance/command-groups/overrides:
+    put:
+      tags: [Sensitive Data Groups]
+      operationId: commandGroupAssign
+      summary: Put a command (verb) into a command group
+      description: |
+        Assigns a single-word verb to an operation class. The assignment is checked before the built-in table, so a new verb joins the
+        group and a built-in verb moves to it. Reports and screens that classify raw rows use it at once (other cluster nodes within
+        60 s); the hourly summaries of the days that contain the verb are queued for repair. Audited (`command_class_override`). Role: admin.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [verb, class]
+              properties:
+                verb:
+                  type: string
+                  pattern: '^[A-Za-z][A-Za-z0-9_$]{0,63}$'
+                class:
+                  type: string
+                  enum: [SELECT, INSERT, UPDATE, DELETE, TRUNCATE, DCL, DDL, EXEC, TCL, SESSION, PROC, ADMIN]
+      responses:
+        '200':
+          description: Saved; the new groups.
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    delete:
+      tags: [Sensitive Data Groups]
+      operationId: commandGroupUnassign
+      summary: Return a verb to its built-in group
+      description: "Deletes the assignment of `verb`. Audited (`command_class_override`). Role: admin."
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - name: verb
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Removed; the new groups.
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/assurance/command-groups/reset:
+    post:
+      tags: [Sensitive Data Groups]
+      operationId: commandGroupsReset
+      summary: Reset command groups to the product defaults
+      description: "Deletes every assignment. Audited (`command_class_override`). Role: admin."
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Reset; the default groups.
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/assurance/groups/{id}/false-positives:
+    parameters:
+      - $ref: '#/components/parameters/SensitiveGroupID'
+    get:
+      tags: [Sensitive Data Groups]
+      operationId: sensitiveGroupFalsePositives
+      summary: Members marked as false positive
+      description: |
+        Members of the group that were marked as false positive (newest first) with reason, who and when. They are not members of
+        the group and a dynamic rule does not add them back. Roles: every group reader.
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 1000
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: False positives.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total:
+                    type: integer
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        db_name:
+                          type: string
+                        object:
+                          type: string
+                        reason:
+                          type: string
+                        prev_source:
+                          type: string
+                          enum: [catalog, manual]
+                        level:
+                          type: string
+                        labels:
+                          type: array
+                          items:
+                            type: string
+                        regulations:
+                          type: array
+                          items:
+                            type: string
+                        excluded_by:
+                          type: string
+                        excluded_at:
+                          type: string
+                          format: date-time
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [Sensitive Data Groups]
+      operationId: sensitiveGroupMarkFalsePositive
+      summary: Mark members as false positive
+      description: |
+        Removes the selected members from the group and records them as false positive with the reason; the dynamic rule does not
+        add them back on later syncs. In a dynamic group, pinned members are marked only with `unpin: true` (their pin is removed);
+        otherwise nothing is written and the answer is 409 with `code: pinned_conflict`. Audited (`sensitive_group_false_positive`).
+        Role: admin.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [members]
+              properties:
+                reason:
+                  type: string
+                  maxLength: 500
+                unpin:
+                  type: boolean
+                  default: false
+                  description: Confirms that pinned (hand-added) members of a dynamic group are marked too; their pin is removed.
+                members:
+                  type: array
+                  minItems: 1
+                  maxItems: 1000
+                  items:
+                    type: object
+                    required: [object]
+                    properties:
+                      db_name:
+                        type: string
+                      object:
+                        type: string
+      responses:
+        '200':
+          description: Number of members marked.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SensitiveGroupCount'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: "Pinned members selected without `unpin` (code pinned_conflict, with conflicts)."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SensitiveGroupConflict'
+    delete:
+      tags: [Sensitive Data Groups]
+      operationId: sensitiveGroupRestoreFalsePositive
+      summary: Undo false-positive marks
+      description: |
+        Removes the false-positive mark. In a static group the member returns at once; in a dynamic group the rule decides (a sync
+        runs right away; a member that was pinned before it was marked is not pinned again). Audited (`sensitive_group_false_positive_restored`).
+        Role: admin.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SensitiveGroupMembersBody'
+      responses:
+        '200':
+          description: Number of members restored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SensitiveGroupCount'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/assurance/groups/{id}/history:
+    parameters:
+      - $ref: '#/components/parameters/SensitiveGroupID'
+    get:
+      tags: [Sensitive Data Groups]
+      operationId: sensitiveGroupHistory
+      summary: History of one group
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 200
+        - name: offset
+          in: query
+          required: false
+          description: Rows to skip (paging; use with limit). The response total is the number of rows matching the filter.
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: from
+          in: query
+          required: false
+          description: Start of the time range (inclusive), RFC 3339 or YYYY-MM-DD[THH:MM] in UTC. Without it the list covers the last 1 year before `to` (or now); there is no all-time window.
+          schema:
+            type: string
+        - name: to
+          in: query
+          required: false
+          description: End of the time range (exclusive), RFC 3339 or YYYY-MM-DD[THH:MM] in UTC.
+          schema:
+            type: string
+        - name: action
+          in: query
+          required: false
+          description: Only this action.
+          schema:
+            type: string
+            enum: [created, populated, updated, deleted, added, removed, reviewed, false_positive, fp_restored, pinned, unpinned]
+        - name: q
+          in: query
+          required: false
+          description: Case-insensitive substring match on database.object, group name or actor.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: History, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SensitiveGroupHistory'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+components:
+  parameters:
+    SensitiveGroupID:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+  schemas:
+    SensitiveGroupRule:
+      type: object
+      description: All set conditions must hold; inside `labels` and `regulations` any one is enough. Non-sensitive objects never match.
+      properties:
+        labels:
+          type: array
+          items:
+            type: string
+          description: e.g. PII, PCI, PHI, FIN, CRED.
+        regulations:
+          type: array
+          items:
+            type: string
+          description: Prefixes of the catalog regulations, e.g. `KVKK`, `PCI DSS`, `KVKK Md.6`.
+        min_level:
+          type: string
+          enum: [low, medium, high, critical]
+        db_pattern:
+          type: string
+          description: Database name pattern (`*`, `?`; case-insensitive).
+        obj_pattern:
+          type: string
+          description: Object name pattern.
+    SensitiveGroup:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        key:
+          type: string
+          description: Stable key of a built-in group (e.g. `class.pii`, `reg.kvkk`, `sens.high`).
+        name:
+          type: string
+        name_en:
+          type: string
+        kind:
+          type: string
+          enum: [dynamic, static]
+        builtin:
+          type: boolean
+        rule:
+          $ref: '#/components/schemas/SensitiveGroupRule'
+        notes:
+          type: string
+        members:
+          type: integer
+          format: int64
+        new_members:
+          type: integer
+          format: int64
+        pinned:
+          type: integer
+          format: int64
+          description: Dynamic groups only — members added by hand (pinned).
+        used_by:
+          type: array
+          items:
+            type: string
+        created_by:
+          type: string
+        updated_at:
+          type: string
+          format: date-time
+    SensitiveGroupInput:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 120
+        name_en:
+          type: string
+        kind:
+          type: string
+          enum: [dynamic, static]
+          default: static
+        rule:
+          $ref: '#/components/schemas/SensitiveGroupRule'
+        notes:
+          type: string
+    SensitiveGroupMember:
+      type: object
+      properties:
+        db_name:
+          type: string
+        object:
+          type: string
+        source:
+          type: string
+          enum: [catalog, manual]
+        level:
+          type: string
+        labels:
+          type: array
+          items:
+            type: string
+        regulations:
+          type: array
+          items:
+            type: string
+        added_at:
+          type: string
+          format: date-time
+        added_by:
+          type: string
+        is_new:
+          type: boolean
+        reviewed_by:
+          type: string
+        reviewed_at:
+          type: string
+          format: date-time
+        pinned:
+          type: boolean
+          description: Dynamic group member added by hand (pinned); stays regardless of the rule. `added_by`/`added_at` = who pinned it and when.
+        rule_match:
+          type: boolean
+          description: Pinned members only — whether the object matches the group rule today (it stays when the pin is removed).
+    SensitiveGroupConflict:
+      type: object
+      properties:
+        status:
+          type: string
+        code:
+          type: string
+          enum: [false_positive_conflict, pinned_conflict]
+        conflicts:
+          type: array
+          items:
+            type: string
+        error:
+          type: string
+        error_en:
+          type: string
+        detail:
+          type: string
+        detail_en:
+          type: string
+    SensitiveGroupMembersBody:
+      type: object
+      properties:
+        members:
+          type: array
+          maxItems: 500
+          items:
+            type: object
+            required: [object]
+            properties:
+              db_name:
+                type: string
+              object:
+                type: string
+    CommandOverride:
+      type: object
+      properties:
+        verb:
+          type: string
+        class:
+          type: string
+        by:
+          type: string
+        at:
+          type: string
+          format: date-time
+    SensitiveGroupCount:
+      type: object
+      properties:
+        status:
+          type: string
+        count:
+          type: integer
+    SensitiveGroupSyncResult:
+      type: object
+      properties:
+        groups:
+          type: integer
+        added:
+          type: integer
+        removed:
+          type: integer
+        updated:
+          type: integer
+    SensitiveGroupHistory:
+      type: object
+      properties:
+        total:
+          type: integer
+          description: Number of history rows matching the filter (all pages).
+        history:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: integer
+                format: int64
+              group_id:
+                type: integer
+                format: int64
+              group_name:
+                type: string
+              group_name_en:
+                type: string
+                description: English name of a built-in group (omitted for user groups).
+              action:
+                type: string
+                enum: [created, populated, updated, deleted, added, removed, reviewed, false_positive, fp_restored, pinned, unpinned]
+              db_name:
+                type: string
+              object:
+                type: string
+              source:
+                type: string
+              actor:
+                type: string
+              details:
+                type: object
+                additionalProperties: true
+              at:
+                type: string
+                format: date-time

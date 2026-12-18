@@ -1,0 +1,1 @@
+CREATE TABLE default.activity_dim_states_v2 (`hour_sql` String, `dim` LowCardinality(String), `val` String, `cnt` AggregateFunction(uniqCombined64, UUID)) ENGINE = AggregatingMergeTree PARTITION BY substring(hour_sql, 1, 7) ORDER BY (hour_sql, dim, val) SETTINGS index_granularity = 8192

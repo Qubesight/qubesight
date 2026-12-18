@@ -1,0 +1,39 @@
+{
+ "allow": [
+  {
+   "rule": "hex-colour",
+   "file": "src/components/assurance/audit/compliance/Preview.tsx",
+   "reason": "Draws a PDF page preview from the report generator's own RGB document colours (paper, not UI chrome); the colours are data, not theme."
+  },
+  {
+   "rule": "hex-colour",
+   "file": "src/components/auth/LoginCube.tsx",
+   "reason": "Login cube: the single documented brand-moment exception (canvas colours as designed: sticker palette, scene)."
+  },
+  {
+   "rule": "text-tiny",
+   "file": "src/components/auth/LoginCube.tsx",
+   "reason": "Login cube exception."
+  },
+  {
+   "rule": "hex-colour",
+   "file": "src/components/auth/LoginShowcase.tsx",
+   "reason": "Login cube exception: first-paint frame uses the cube panel's own ground so no plain screen flashes before the animation."
+  },
+  {
+   "rule": "hex-colour",
+   "file": "src/app/login/loading.tsx",
+   "reason": "Login cube exception: first-paint frame uses the cube panel's own ground so no plain screen flashes before the animation."
+  },
+  {
+   "rule": "hex-colour",
+   "file": "src/components/ui/Brand.tsx",
+   "reason": "Brand mark and wordmark: the brand's own colours (same as the login cube), not theme tokens."
+  },
+  {
+   "rule": "gradient",
+   "file": "src/components/ui/Brand.tsx",
+   "reason": "Brand wordmark: \"Sight\" carries the brand gradient, as in the logo."
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+200
+{
+  "availability": {
+    "capabilities": [],
+    "engines": [],
+    "hidden": 0,
+    "log_only_columns": 0,
+    "needs_setup": 0,
+    "scan_findings": 0,
+    "unreachable": 0
+  },
+  "engines": [
+    "mongodb",
+    "mysql",
+    "oracle",
+    "postgresql",
+    "sqlserver"
+  ],
+  "items": []
+}

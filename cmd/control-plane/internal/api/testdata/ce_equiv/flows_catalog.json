@@ -1,0 +1,682 @@
+200
+{
+  "actions": [
+    {
+      "automatic": true,
+      "label": "Hassas veri grubuna ekle",
+      "label_en": "Add to a sensitive-data group",
+      "modes": [
+        "preview",
+        "approval",
+        "automatic"
+      ],
+      "name": "add_to_group",
+      "params": [
+        {
+          "label": "Grup: 'suggested' (asistanın önerdiği) ya da grup kimliği",
+          "label_en": "Group: 'suggested' (the assistant's) or a group id",
+          "name": "group",
+          "type": "string"
+        }
+      ],
+      "triggers": [
+        "sensitive_fp_queued"
+      ],
+      "undoable": true
+    },
+    {
+      "automatic": true,
+      "label": "Yanlış pozitif olarak işaretle",
+      "label_en": "Mark as a false positive",
+      "modes": [
+        "preview",
+        "approval",
+        "automatic"
+      ],
+      "name": "mark_false_positive",
+      "params": [
+        {
+          "label": "Gerekçe (en çok 300 karakter)",
+          "label_en": "Reason (300 characters at most)",
+          "name": "reason",
+          "type": "string"
+        }
+      ],
+      "triggers": [
+        "sensitive_fp_queued"
+      ],
+      "undoable": true
+    },
+    {
+      "automatic": true,
+      "label": "İlgili kişiye ticket aç",
+      "label_en": "Open a ticket for the person",
+      "modes": [
+        "preview",
+        "approval",
+        "automatic"
+      ],
+      "name": "open_person_ticket",
+      "params": [
+        {
+          "label": "Ticket e-postasının dili",
+          "label_en": "Ticket mail language",
+          "name": "lang",
+          "type": "enum",
+          "values": [
+            "tr",
+            "en"
+          ]
+        }
+      ],
+      "triggers": [
+        "alert_opened"
+      ],
+      "undoable": false
+    },
+    {
+      "automatic": true,
+      "label": "Alarma not yaz",
+      "label_en": "Write a note on the alert",
+      "modes": [
+        "preview",
+        "automatic"
+      ],
+      "name": "write_alarm_note",
+      "params": [
+        {
+          "label": "Notun metni: bir ajan adımının metin çıktısına başvuru ('\u003cadım\u003e.\u003cçıktı\u003e', zorunlu)",
+          "label_en": "Note text: a reference to an agent step's text output ('\u003cstep\u003e.\u003coutput\u003e', required)",
+          "name": "field",
+          "type": "string"
+        }
+      ],
+      "triggers": [
+        "alert_opened"
+      ],
+      "undoable": true
+    },
+    {
+      "automatic": false,
+      "label": "Taslak maskeleme kuralları öner",
+      "label_en": "Propose draft masking rules",
+      "modes": [
+        "preview",
+        "approval"
+      ],
+      "name": "propose_masking_rules",
+      "params": [
+        {
+          "label": "En çok kaç kural (1-50)",
+          "label_en": "At most how many rules (1-50)",
+          "name": "max",
+          "type": "integer"
+        }
+      ],
+      "triggers": [
+        "schedule",
+        "manual"
+      ],
+      "undoable": false
+    },
+    {
+      "automatic": false,
+      "label": "Karar Merkezi'ne gönder (bir kişi baksın)",
+      "label_en": "Send to the Decision Center (a person looks)",
+      "modes": [
+        "approval"
+      ],
+      "name": "send_to_decision_center",
+      "params": [
+        {
+          "label": "Karar kartına not (en çok 300 karakter)",
+          "label_en": "Note on the decision card (300 characters at most)",
+          "name": "note",
+          "type": "string"
+        }
+      ],
+      "triggers": [
+        "sensitive_fp_queued",
+        "ticket_replied",
+        "alert_opened",
+        "schedule",
+        "manual"
+      ],
+      "undoable": false
+    },
+    {
+      "automatic": false,
+      "label": "Bitir (hiçbir şey yapma)",
+      "label_en": "Finish (do nothing)",
+      "modes": [
+        "approval"
+      ],
+      "name": "none",
+      "params": [],
+      "triggers": [
+        "sensitive_fp_queued",
+        "ticket_replied",
+        "alert_opened",
+        "schedule",
+        "manual"
+      ],
+      "undoable": false
+    }
+  ],
+  "alert_kinds": [
+    "audit_disable",
+    "change_unapproved",
+    "cold_tier",
+    "entitlement_change",
+    "guardium_alert",
+    "guardium_archive_gap",
+    "guardium_excessive",
+    "guardium_health",
+    "health_audit_write",
+    "health_backup_failed",
+    "health_backup_overdue",
+    "health_component",
+    "health_disk",
+    "health_disk_forecast",
+    "health_dr_drill",
+    "health_forwarding",
+    "health_history_import",
+    "health_host_cpu",
+    "health_host_disk",
+    "health_host_memory",
+    "health_install_dir",
+    "health_license_end",
+    "health_login_heartbeat",
+    "health_logmine_failed",
+    "health_masking",
+    "health_no_channel",
+    "health_notification",
+    "health_restore_failed",
+    "health_rollup_lag",
+    "health_scan_failed",
+    "health_storage_lifecycle",
+    "health_update",
+    "login_burst",
+    "mass_read",
+    "noise_burst",
+    "object_op",
+    "off_hours",
+    "priv_change",
+    "report",
+    "security_detection",
+    "sensitive_read",
+    "source_cluster_failover",
+    "source_silence"
+  ],
+  "automatic_allow_list": [
+    "add_to_group",
+    "mark_false_positive",
+    "open_person_ticket",
+    "write_alarm_note"
+  ],
+  "definition_version": 1,
+  "limits": {
+    "ceilings": {
+      "daily_token_budget": 2000000,
+      "max_actions_per_run": 200,
+      "max_automatic_per_day": 1000,
+      "runs_per_hour": 2000
+    },
+    "defaults": {
+      "daily_token_budget": 200000,
+      "max_actions_per_run": 20,
+      "max_automatic_per_day": 50,
+      "runs_per_hour": 120
+    },
+    "max_branches": 12,
+    "max_clauses": 8,
+    "max_enum_values": 8,
+    "max_outputs": 8,
+    "max_steps": 6,
+    "max_text_chars": 500
+  },
+  "modes": [
+    "preview",
+    "approval",
+    "automatic"
+  ],
+  "operators": {
+    "bool": [
+      "==",
+      "!="
+    ],
+    "enum": [
+      "==",
+      "!=",
+      "in"
+    ],
+    "integer": [
+      "\u003e=",
+      "\u003c=",
+      "\u003e",
+      "\u003c",
+      "==",
+      "!=",
+      "in"
+    ],
+    "text": [
+      "==",
+      "!=",
+      "in",
+      "contains"
+    ]
+  },
+  "output_types": [
+    "integer",
+    "enum",
+    "text"
+  ],
+  "read_roles": [
+    "auditor",
+    "analyst",
+    "dba"
+  ],
+  "read_tools": [
+    {
+      "description": "Answer a natural-language question (Turkish or English) about audited database activity: who ran what, when, how many, the most active users/tables/programs. QubeSight turns the question into filters with the same definitions as its reports, searches hot data and the locked archive, and returns the answer sentence, totals, breakdowns, sample events and the matching report (name, parameters, time range) that run_report can open. Example: \"who ran DROP TABLE last week?\". A question without a time searches the last 1 year (never all history). Optional from/to/hours narrow the question's own time (intersection) or set it when the question has none; older data needs explicit from/to. If nothing is found in the default year and older data exists, the result has older_available, older_from, older_to and older_hint: ask the user before searching that older range with explicit from/to. The answer's total is exact; events are a sample (see returned/truncated).",
+      "name": "ask_activity",
+      "roles": [
+        "analyst",
+        "dba"
+      ],
+      "title": "Ask about database activity"
+    },
+    {
+      "description": "List the report templates (compliance and activity reports) with their parameters. Use a report_name with run_report (unchanged: it is the identifier); built-in reports also carry name_en, their English display name. This is a catalog (not time-based): it takes no time window; give the window to run_report.",
+      "name": "list_reports",
+      "roles": [
+        "auditor",
+        "analyst",
+        "dba"
+      ],
+      "title": "List report templates"
+    },
+    {
+      "description": "Run a report template over a time range and return the total and the first rows (or a grouped count). Parameters are the template's filter values, e.g. {\"DB_USER\":\"ROOT\"}. The same report is available in the QubeSight UI under Reports. The result reports total, returned, truncated and the effective window (from, to); when truncated is true the list is incomplete — narrow the window or filters, or page with offset=next_offset.",
+      "name": "run_report",
+      "roles": [
+        "auditor",
+        "analyst",
+        "dba"
+      ],
+      "title": "Run a report"
+    },
+    {
+      "description": "The Security dashboard numbers for a time range: failed logins, brute force, SQL injection patterns, privilege changes, data leak / tampering, malicious procedures and other detections, plus threat-analytics signal counts. Counts are exact for the returned window (from, to).",
+      "name": "security_overview",
+      "roles": [
+        "auditor",
+        "analyst",
+        "dba"
+      ],
+      "title": "Security dashboard overview"
+    },
+    {
+      "description": "The events behind one Security dashboard detection, with full SQL, user, client and server. Required key, one of: brute_force, failed_logins, sqli_probing, sqli_exploitation, sqli_data, sqli_command, sqli_side_channel, data_tampering, schema_tampering, malicious_proc, priv_esc, xss, data_leak, dos, alert. The result reports total, returned, truncated and the effective window (from, to); when truncated is true the list is incomplete — narrow the window or filters, or page with offset=next_offset.",
+      "name": "security_events",
+      "roles": [
+        "auditor",
+        "analyst",
+        "dba"
+      ],
+      "title": "Events behind a security detection"
+    },
+    {
+      "description": "Threat-analytics signals (rule hits and never-seen SQL templates) with severity, entity (user, client, database) and evidence. Filter by severity (high, medium, low, info), kind (rule, novelty), entity. The result reports total, returned, truncated and the effective window (from, to); when truncated is true the list is incomplete — narrow the window or filters, or page with offset=next_offset.",
+      "name": "threat_signals",
+      "roles": [
+        "auditor",
+        "analyst",
+        "dba"
+      ],
+      "title": "Threat analytics signals"
+    },
+    {
+      "description": "Investigate one database activity (e.g. an event from security_events): collects the timeline around it for the same user/client, the same session, how it differs from the user's last 14 days (new client, program, database, operation class), sensitive objects touched, change-ticket matches and threat signals; with assess=true QubeSight's configured model adds a verdict (benign / suspicious / malicious / needs_more_info) whose findings cite the evidence ids. Time-bounded by design: the timeline is time ± window_minutes (at most 1440) and the baseline is the 14 days before the event; it takes no from/to.",
+      "name": "investigate_activity",
+      "roles": [
+        "auditor",
+        "analyst",
+        "dba"
+      ],
+      "title": "Investigate an activity"
+    },
+    {
+      "description": "The whole story of one database session around an event: connect, statements in execution order with the gap to the previous one, errors, identity switches (SET ROLE, EXECUTE AS) and disconnect; counts, duration, user / effective user, client, program, server, sensitive objects touched, and phases (long sessions are folded at long pauses). Keyed by server + session_id around time (± 24 h; a reused id is cut at its connect/disconnect records); without a session id give user and client. Returns the first page of events (limit, at most 500); it takes no from/to.",
+      "name": "session_timeline",
+      "roles": [
+        "auditor",
+        "analyst",
+        "dba"
+      ],
+      "title": "Timeline of one database session"
+    },
+    {
+      "description": "QubeSight alerts (rule hits sent to e-mail/syslog/SIEM) with status, severity, rule and evidence. Filter by status (open, acknowledged, resolved), severity, text and time: an alert matches when it was active in the window (last seen after from, first seen before to). The result reports total, returned, truncated and the effective window (from, to); when truncated is true the list is incomplete — narrow the window or filters, or page with offset=next_offset.",
+      "name": "list_alerts",
+      "roles": [
+        "auditor",
+        "analyst",
+        "dba"
+      ],
+      "title": "List alerts"
+    },
+    {
+      "description": "Tables and columns classified as sensitive (national ID, card number, health, salary…) with the regulation, the evidence and who accessed them. This is the current catalog: without a window it lists every finding; from/to/hours keep only findings seen in that window (last seen after from, first seen before to). The result reports total, returned, truncated and the effective window (from, to); when truncated is true the list is incomplete — narrow the window or filters, or page with offset=next_offset.",
+      "name": "sensitive_data",
+      "roles": [
+        "auditor",
+        "analyst",
+        "dba"
+      ],
+      "title": "Sensitive data findings"
+    },
+    {
+      "description": "QubeSight alert rules (id, name, kind, enabled, severity, built-in, params, channel ids). Use the id with update_alert_rule or test_alert_rule.",
+      "name": "list_alert_rules",
+      "roles": [
+        "auditor",
+        "analyst",
+        "dba"
+      ],
+      "title": "List alert rules"
+    },
+    {
+      "description": "Existing notification channels (id, name, type, enabled) that an alert rule can be attached to. Channels cannot be created here.",
+      "name": "list_notification_channels",
+      "roles": [
+        "auditor",
+        "analyst",
+        "dba"
+      ],
+      "title": "List notification channels"
+    },
+    {
+      "description": "Evaluate an UNSAVED alert rule definition (same fields as create_alert_rule) over the last N hours without creating anything: what it would have matched (e.g. yesterday's SQL injection attempts). Side-effect free.",
+      "name": "preview_alert_rule",
+      "roles": [
+        "analyst",
+        "dba"
+      ],
+      "title": "Preview an alert rule on past events"
+    },
+    {
+      "description": "Run an existing alert rule (id from list_alert_rules) over a past range without raising alerts (backtest). Default last 48 hours.",
+      "name": "test_alert_rule",
+      "roles": [
+        "analyst",
+        "dba"
+      ],
+      "title": "Test an existing alert rule on past events"
+    }
+  ],
+  "triggers": [
+    {
+      "fields": [
+        {
+          "label": "Kararın güveni (0-100): asistanın KARARINDAN ne kadar emin olduğu",
+          "label_en": "Confidence of the verdict (0-100): how sure the assistant is of its VERDICT",
+          "max": 100,
+          "min": 0,
+          "name": "confidence",
+          "type": "integer"
+        },
+        {
+          "label": "Sütunun hassas olma olasılığı (0-100): karar doğruysa güven, yanlışsa 100-güven, inceleme gerekiyorsa 50",
+          "label_en": "Likelihood the column IS sensitive (0-100): verdict correct = confidence, wrong = 100 - confidence, review = 50",
+          "max": 100,
+          "min": 0,
+          "name": "sensitivity",
+          "type": "integer"
+        },
+        {
+          "label": "Asistanın kararı",
+          "label_en": "Assistant verdict",
+          "name": "verdict",
+          "type": "enum",
+          "values": [
+            "correct",
+            "review",
+            "wrong"
+          ]
+        },
+        {
+          "label": "Kural kimliği",
+          "label_en": "Rule id",
+          "name": "rule_id",
+          "type": "text"
+        },
+        {
+          "label": "Kaynak",
+          "label_en": "Source",
+          "name": "source",
+          "type": "enum",
+          "values": [
+            "scan",
+            "log"
+          ]
+        },
+        {
+          "label": "Önerilen grup kimliği (0: yok)",
+          "label_en": "Suggested group id (0: none)",
+          "min": 0,
+          "name": "suggested_group_id",
+          "type": "integer"
+        }
+      ],
+      "filter": [
+        {
+          "label": "Kaynak (boş: ikisi)",
+          "label_en": "Source (empty: both)",
+          "name": "sources",
+          "type": "enum_list",
+          "values": [
+            "scan",
+            "log"
+          ]
+        },
+        {
+          "label": "Asistan kararı (boş: hepsi; kararı verilmiş bulgular hariç)",
+          "label_en": "Assistant verdict (empty: all; findings already decided by a person are excluded)",
+          "name": "verdicts",
+          "presets": [
+            {
+              "label": "Yalnız olası yanlış pozitifler",
+              "label_en": "Only likely false positives",
+              "value": [
+                "wrong"
+              ]
+            }
+          ],
+          "type": "enum_list",
+          "values": [
+            "correct",
+            "review",
+            "wrong"
+          ]
+        },
+        {
+          "label": "Kural kimlikleri (boş: hepsi)",
+          "label_en": "Rule ids (empty: all)",
+          "name": "rule_ids",
+          "type": "string_list"
+        }
+      ],
+      "label": "Hassas veri bulgusu AI incelemesinden geçtiğinde",
+      "label_en": "When a sensitive-data finding has been AI-reviewed",
+      "subject": "finding",
+      "type": "sensitive_fp_queued"
+    },
+    {
+      "fields": [
+        {
+          "label": "Yanıtın sınıfı",
+          "label_en": "Reply class",
+          "name": "ai_class",
+          "type": "text"
+        },
+        {
+          "label": "Önerilen sonraki adım",
+          "label_en": "Suggested next step",
+          "name": "ai_next",
+          "type": "text"
+        },
+        {
+          "label": "Ticket önemi",
+          "label_en": "Ticket severity",
+          "name": "severity",
+          "type": "enum",
+          "values": [
+            "info",
+            "low",
+            "medium",
+            "high",
+            "critical"
+          ]
+        },
+        {
+          "label": "Yanıtı yönetici verdi",
+          "label_en": "The manager answered",
+          "name": "from_manager",
+          "type": "bool"
+        }
+      ],
+      "filter": [
+        {
+          "label": "Yalnız yönetici yanıtları / yalnız kişi yanıtları",
+          "label_en": "Manager replies only / person replies only",
+          "name": "from_manager",
+          "type": "bool"
+        },
+        {
+          "label": "Önem (boş: hepsi)",
+          "label_en": "Severity (empty: all)",
+          "name": "severities",
+          "type": "enum_list",
+          "values": [
+            "info",
+            "low",
+            "medium",
+            "high",
+            "critical"
+          ]
+        }
+      ],
+      "label": "Kişi ticket'ı yanıtlanınca",
+      "label_en": "When a person ticket is answered",
+      "subject": "ticket",
+      "type": "ticket_replied"
+    },
+    {
+      "fields": [
+        {
+          "label": "Alarm türü",
+          "label_en": "Alert kind",
+          "name": "kind",
+          "type": "text"
+        },
+        {
+          "label": "Önem",
+          "label_en": "Severity",
+          "name": "severity",
+          "type": "enum",
+          "values": [
+            "info",
+            "low",
+            "medium",
+            "high",
+            "critical"
+          ]
+        },
+        {
+          "label": "Kategori",
+          "label_en": "Category",
+          "name": "category",
+          "type": "text"
+        }
+      ],
+      "filter": [
+        {
+          "label": "Alarm türleri (boş: hepsi)",
+          "label_en": "Alert kinds (empty: all)",
+          "name": "kinds",
+          "type": "string_list"
+        },
+        {
+          "label": "En düşük önem (varsayılan: orta)",
+          "label_en": "Minimum severity (default: medium)",
+          "name": "min_severity",
+          "type": "enum",
+          "values": [
+            "info",
+            "low",
+            "medium",
+            "high",
+            "critical"
+          ]
+        }
+      ],
+      "label": "Alarm açılınca",
+      "label_en": "When an alert is opened",
+      "subject": "alert",
+      "type": "alert_opened"
+    },
+    {
+      "fields": [],
+      "filter": [
+        {
+          "label": "Sıklık",
+          "label_en": "Frequency",
+          "name": "kind",
+          "type": "enum",
+          "values": [
+            "daily",
+            "weekly",
+            "monthly"
+          ]
+        },
+        {
+          "label": "Haftanın günleri (1-7)",
+          "label_en": "Weekdays (1-7)",
+          "name": "weekdays",
+          "type": "integer_list"
+        },
+        {
+          "label": "Ayın günü",
+          "label_en": "Day of month",
+          "name": "month_day",
+          "type": "integer"
+        },
+        {
+          "label": "Saat",
+          "label_en": "Hour",
+          "name": "hour",
+          "type": "integer"
+        },
+        {
+          "label": "Dakika",
+          "label_en": "Minute",
+          "name": "minute",
+          "type": "integer"
+        }
+      ],
+      "label": "Takvimle",
+      "label_en": "On a schedule",
+      "subject": "none",
+      "type": "schedule"
+    },
+    {
+      "fields": [],
+      "filter": [],
+      "label": "Elle",
+      "label_en": "Manually",
+      "subject": "none",
+      "type": "manual"
+    }
+  ]
+}

@@ -1,0 +1,557 @@
+# Person tickets by mail (2.0.119, Enterprise capability `ai_tickets`): one ticket per person behind suspicious database activity, mail,
+# public reply link, AI assessment of the reply, reminder / escalation loop. Package: internal/persontickets.
+tags:
+  - name: Person Tickets
+    description: >-
+      QubeSight's own tickets for the person behind a database account (not the customer's change system: that is `/api/v1/changes/tickets`).
+      Plan -> confirm -> create: the plan resolves accounts to people and renders the mail; nothing is sent until create. Mail goes straight
+      through the outgoing mail server of Alerts & Notification (not through the notification outbox); send state, attempts and errors
+      are kept on each message. Reply link (decision D1): the only unauthenticated action of the product, narrowly scoped (see the two
+      public operations). Roles: read admin, analyst, dba, auditor; create and actions admin, analyst, dba; settings admin.
+
+paths:
+  /api/v1/person-tickets:
+    get:
+      tags: [Person Tickets]
+      operationId: personTicketsList
+      summary: "List tickets (newest activity first)"
+      description: >-
+        Filters: `status` (repeatable or comma separated: open, awaiting_reply, replied, follow_up_sent, reminded, escalated, closed), `q` (id, person, mail, database account, subject), `attention=1` (replied, flagged or credential-misuse tickets that are still open), `created_from` / `created_to` (RFC 3339; tickets opened in [from, to), the window the compliance report counts follow-up tickets in), `limit` (1-500, default 100), `offset`.
+      parameters:
+        - {name: status, in: query, required: false, schema: {type: string}}
+        - {name: q, in: query, required: false, schema: {type: string}}
+        - {name: attention, in: query, required: false, schema: {type: string, enum: ['1']}}
+        - {name: created_from, in: query, required: false, schema: {type: string}}
+        - {name: created_to, in: query, required: false, schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: integer}}
+        - {name: offset, in: query, required: false, schema: {type: integer}}
+      responses:
+        '200':
+          description: "`{tickets, total}`."
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled (Community edition or no licence).
+        '503':
+          description: Metadata database unavailable.
+  /api/v1/person-tickets/summary:
+    get:
+      tags: [Person Tickets]
+      operationId: personTicketsSummary
+      summary: "Counters for the AI hub: open, awaiting reply, needs attention, replied"
+      description: >-
+        Returns `{open, awaiting_reply, needs_attention, replied}`. Needs attention = open tickets that are replied, escalated, flagged (no manager mail, send failed) or carry a possible-credential-misuse assessment.
+      responses:
+        '200':
+          description: Counters.
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled (Community edition or no licence).
+        '503':
+          description: Metadata database unavailable.
+  /api/v1/person-tickets/settings/try-name:
+    post:
+      tags: [Person Tickets]
+      operationId: personTicketsSettingsTryName
+      summary: "Try the account-name normalisation (nothing is saved)"
+      description: >-
+        Body `{name, rule: {strip_prefixes, strip_suffixes, regex}}`. Returns `forms`: the ordered spellings that are tried against the account
+        directory and LDAP (as typed first, then without quotes, `DOMAIN\\user` / `DOMAIN/user` prefix, `user@domain` suffix, then the customer rule).
+        400 when the rule is invalid (RE2, at most 200 characters, exactly one capture group). Roles: admin, analyst, dba, auditor.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: The forms.
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          description: Invalid rule.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled (Community edition or no licence).
+  /api/v1/person-tickets/settings:
+    get:
+      tags: [Person Tickets]
+      operationId: personTicketsSettingsGet
+      summary: "Read the ticket settings"
+      description: >-
+        Returns `settings` (reply link on/off, token lifetime days, reminder after N days, escalate to the manager after M days, max reminders, signature, contact mail, include statement in mail, `mail_sql_policy` (2.0.139: how the SQL of each event appears in ticket mails — `open` verbatim, `smart` (default) only values detected as personal data such as a valid Turkish ID number, e-mail, IBAN, card or phone number, or a value compared with a catalogue-sensitive column, are masked and the rest is verbatim, `strict` no SQL text, only operation, objects and length), `unanswered_after_days` (2.0.139 chain, 1-60, default 3: days after escalation without any answer before the ticket turns unanswered), `ldap_lookup` look unmapped accounts up in LDAP, `identity_order` db_first|os_first|db_only|os_only, `name_rule` customer normalisation) plus `mail_configured`, `public_url` and `public_url_set`.
+      responses:
+        '200':
+          description: Settings.
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled (Community edition or no licence).
+        '503':
+          description: Metadata database unavailable.
+    put:
+      tags: [Person Tickets]
+      operationId: personTicketsSettingsPut
+      summary: "Change the ticket settings (admin only)"
+      description: >-
+        Merges the given fields into the current settings and clamps them (token lifetime 1-90 days, reminder 1-30, escalation 1-60, max reminders 0-10, `unanswered_after_days` 1-60 with 0 meaning the default 3). Switching the reply link off makes both public reply operations answer `accepted: false` and removes the link from new mails. `mail_sql_policy` must be `open`, `smart` or `strict` (400 otherwise); it applies to every mail rendered after the change (stored in `system_settings`). Audited.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Saved settings.
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          description: Invalid field (for example the contact mail).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled (Community edition or no licence).
+        '503':
+          description: Metadata database unavailable.
+  /api/v1/person-tickets/plan:
+    post:
+      tags: [Person Tickets]
+      operationId: personTicketsPlan
+      summary: "Plan: one proposed ticket per person (nothing is sent or saved)"
+      description: >-
+        Scope: `alert_ids` (alerts), `rows` (explicit rows or the rows of a report run: time, server, db_user, client_ip, verb, object, statement, rows) with optional `report` (report name), `origin` (`assistant`) and `origin_ref`, and optional `lang` (`tr` or `en`: the ticket language, default the notification language; the preview subject and text are rendered in it and it is kept for every later mail of the ticket). Rows may carry `os_user`. Resolution order per row, candidates in the configured order (settings `identity_order`: DB user, then OS user by default): account directory as typed, directory normalised (`DOMAIN\\user`, `DOMAIN/user`, `user@domain`, quotes, customer rule), then LDAP (as typed, then normalised) when LDAP is configured and `ldap_lookup` is on; the first hit with a valid mail wins. A ticket carries `from_ldap` (found in LDAP, not yet in the directory: it is saved with source `ldap` when the user sends), `matched_by` (`db` or `os`), `matched_account` and `conflict` (the other identity resolved to a different person). LDAP lookups are bounded (per-lookup timeout, total budget, at most 25 per plan, short in-memory cache) and never fail the plan; `ldap` reports looked/found/capped/out_of_budget/unreachable. Returns `tickets` (person, accounts, severity, subject, editable mail text, `events_text` (2.0.139: the plain-text rendering of the `{{events}}` variable for the preview, same masking as the mail), `mail_sql_policy`, evidence, existing open ticket that would receive the evidence instead of a new one, `needs_mail` when the person has no address and the user must type one), `unresolved` (account, server, reason: unmapped, service_account, shared_needs_ip, no_mail, ldap_not_found, ldap_no_mail, ldap_ambiguous, ldap_unreachable, ldap_budget, ldap_cap), `mail_configured`, `reply_link`, `public_url_set`, `lang`. Reads only; role admin, analyst or dba.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: The plan.
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          description: Empty scope.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled (Community edition or no licence).
+        '503':
+          description: Metadata database unavailable.
+  /api/v1/person-tickets/create:
+    post:
+      tags: [Person Tickets]
+      operationId: personTicketsCreate
+      summary: "Create the confirmed tickets and send the mails"
+      description: >-
+        Body: the same `scope` as the plan, `tickets` (the confirmed ones: plan `key`, optional `mail`, `name`, `subject`, `mail_text`, `severity` edits) and `send`. Mail text variables (2.0.139): `{{events}}` is replaced at send time by the event list (newest first, at most 20: time in the display time zone with the zone label, client IP, server, database user, operation and the SQL per `mail_sql_policy`, each SQL cut at 1,000 characters; then "and N more" with a link to the ticket); `{{event_count}}` by the number of events. A text without `{{events}}` is sent as written (no list). The whole mail is kept under 200 KB by showing fewer events. Evidence is rebuilt on the server from the scope. An open ticket for the same person and origin is reused (evidence is appended, no new mail). Without an outgoing mail server the tickets are created as not sent. Audited per ticket.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: "`results`: per selection the ticket id, `existing`, `evidence_added`, `send_state` (sent, failed, not_sent) or `skipped` (unknown_key, invalid_mail)."
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          description: No tickets selected.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled (Community edition or no licence).
+        '503':
+          description: Metadata database unavailable.
+  /api/v1/person-tickets/by-alert/{id}:
+    get:
+      tags: [Person Tickets]
+      operationId: personTicketsByAlert
+      summary: "Person tickets of an alert (the alert window's \"asked / answered\" line)"
+      description: >-
+        2.0.139 intent mail. Returns `tickets` (newest first, at most 20) whose evidence came from the alert (`source = alert:<id>`) or that an intent-mail
+        automation opened for it: `ticket_id`, `person_name`, `status`, `asked` (the question mail was sent), `proposed` (an automation proposal waiting for
+        approval), `ai_class`, `replied_at`, `created_at`, `origin`. The answer text stays on the ticket. An answer never closes the alert. Roles: admin,
+        analyst, dba, auditor.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: integer}
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          description: Invalid alert id.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled (Enterprise feature; not enabled in this installation).
+        '503':
+          description: Metadata database unavailable.
+  /api/v1/person-tickets/{id}:
+    get:
+      tags: [Person Tickets]
+      operationId: personTicketGet
+      summary: "Ticket detail: assessment, thread, evidence"
+      description: >-
+        Returns `ticket`, `messages` (oldest first; system notes are `sys:<key>|<args>`, bodies are plain text and must never be rendered as HTML; outgoing bodies may contain the `{{events}}` / `{{event_count}}` variables), `evidence`, `mail_configured`, `reply_link`, `delivery` (2.0.139 chain: state of the latest outgoing mail — `state` sent|pending|failed|not_sent|none, `kind`, `attempts`, `max_attempts`, `next_attempt_at`, `last_error`, `auto_retry`: the loop retries failed sends with backoff 1, 5, 15, 60 minutes up to 5 attempts and re-queues mails held because no mail server was configured once one is), `unanswered` (escalated and nobody — person or manager — answered within `unanswered_after_days`; also `attention_reason: unanswered`; one notification `PERSON_TICKET_UNANSWERED` went to the analysts and no more mails go to the person), and (2.0.139) `events_text` / `events_text_no_sql` (the plain-text event list the variable expands to in mails with and without SQL — escalations carry no SQL) and `mail_sql_policy`.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: The ticket.
+          content:
+            application/json:
+              schema: {type: object}
+        '404':
+          description: Unknown ticket.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled (Community edition or no licence).
+        '503':
+          description: Metadata database unavailable.
+  /api/v1/person-tickets/{id}/close:
+    post:
+      tags: [Person Tickets]
+      operationId: personTicketClose
+      summary: "Close the ticket (reason required)"
+      description: >-
+        Body `{reason}`. Open reply links stop working. Audited.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: "`{ticket}` after the change."
+          content:
+            application/json:
+              schema: {type: object}
+        '404':
+          description: Unknown ticket.
+        '409':
+          description: Ticket closed, mail server not configured or no manager mail.
+        '400':
+          description: Invalid input (for example an empty reason).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled (Community edition or no licence).
+        '503':
+          description: Metadata database unavailable.
+  /api/v1/person-tickets/{id}/follow-up:
+    post:
+      tags: [Person Tickets]
+      operationId: personTicketFollowUp
+      summary: "Send a follow-up question"
+      description: >-
+        Body `{body}` (plain text; the AI draft may be edited first). Needs the outgoing mail server. Resets the assessment and the waiting clock. Audited.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: "`{ticket}` after the change."
+          content:
+            application/json:
+              schema: {type: object}
+        '404':
+          description: Unknown ticket.
+        '409':
+          description: Ticket closed, mail server not configured or no manager mail.
+        '400':
+          description: Invalid input (for example an empty reason).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled (Community edition or no licence).
+        '503':
+          description: Metadata database unavailable.
+  /api/v1/person-tickets/{id}/remind:
+    post:
+      tags: [Person Tickets]
+      operationId: personTicketRemind
+      summary: "Send a reminder now"
+      description: >-
+        Counts as a reminder. Needs the outgoing mail server. Audited.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: "`{ticket}` after the change."
+          content:
+            application/json:
+              schema: {type: object}
+        '404':
+          description: Unknown ticket.
+        '409':
+          description: Ticket closed, mail server not configured or no manager mail.
+        '400':
+          description: Invalid input (for example an empty reason).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled (Community edition or no licence).
+        '503':
+          description: Metadata database unavailable.
+  /api/v1/person-tickets/{id}/escalate:
+    post:
+      tags: [Person Tickets]
+      operationId: personTicketEscalate
+      summary: "Send the escalation mail to the manager now"
+      description: >-
+        Needs a manager mail on the ticket (409 otherwise) and the outgoing mail server. 2.0.139: when the reply link is on, the mail carries the manager's own reply link (a separate token with the same lifetime, use limit and rate limits as the person's; the page shows only what the escalation mail shows: the masked event list without SQL, never the person's question or thread). The manager's answer is attached to the ticket as a reply from the manager (the ticket stays escalated; the person's reply status does not change) and a notification is sent. Audited.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: "`{ticket}` after the change."
+          content:
+            application/json:
+              schema: {type: object}
+        '404':
+          description: Unknown ticket.
+        '409':
+          description: Ticket closed, mail server not configured or no manager mail.
+        '400':
+          description: Invalid input (for example an empty reason).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled (Community edition or no licence).
+        '503':
+          description: Metadata database unavailable.
+  /api/v1/person-tickets/{id}/note:
+    post:
+      tags: [Person Tickets]
+      operationId: personTicketNote
+      summary: "Add an internal note"
+      description: >-
+        Body `{text}`. Not mailed to anyone. Audited.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: "`{ticket}` after the change."
+          content:
+            application/json:
+              schema: {type: object}
+        '404':
+          description: Unknown ticket.
+        '409':
+          description: Ticket closed, mail server not configured or no manager mail.
+        '400':
+          description: Invalid input (for example an empty reason).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled (Community edition or no licence).
+        '503':
+          description: Metadata database unavailable.
+  /api/v1/person-tickets/{id}/assess:
+    post:
+      tags: [Person Tickets]
+      operationId: personTicketAssess
+      summary: "Re-assess the latest reply"
+      description: >-
+        Runs the assessment again (language model when available, rule-based otherwise). Audited.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: "`{ticket}` after the change."
+          content:
+            application/json:
+              schema: {type: object}
+        '404':
+          description: Unknown ticket.
+        '409':
+          description: Ticket closed, mail server not configured or no manager mail.
+        '400':
+          description: Invalid input (for example an empty reason).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled (Community edition or no licence).
+        '503':
+          description: Metadata database unavailable.
+  /api/v1/person-tickets/{id}/resend:
+    post:
+      tags: [Person Tickets]
+      operationId: personTicketResend
+      summary: "Send the first mail now"
+      description: >-
+        For a ticket whose mail was not sent (no mail server at the time) or failed. Audited.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: "`{ticket}` after the change."
+          content:
+            application/json:
+              schema: {type: object}
+        '404':
+          description: Unknown ticket.
+        '409':
+          description: Ticket closed, mail server not configured or no manager mail.
+        '400':
+          description: Invalid input (for example an empty reason).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled (Community edition or no licence).
+        '503':
+          description: Metadata database unavailable.
+  /api/v1/person-tickets/reply/preview:
+    get:
+      tags: [Person Tickets]
+      operationId: personTicketReplyPreview
+      summary: "Public: what the reply link shows (no sign-in)"
+      description: >-
+        Narrow public exception (decision D1) to the rule that the product has no unauthenticated action. Query `token` (the personal link token of the mail). Returns `{accepted, ticket_id, question, lang, audience, expected_choice}` where `lang` is the ticket language (`tr` or `en`; the page renders in it), `question` is the text already mailed (2.0.139: with the `{{events}}` variable expanded to the same masked event list as the mail), `audience` is `person` or `manager` (a token from an escalation mail: `question` is the escalation mail only, without SQL) and `expected_choice` is true when the page offers the predefined "expected work" answer (person only), or only `{accepted: false}` when the token is unknown, malformed, expired, revoked, used up, the ticket is closed or the reply link is switched off (one identical answer: no user enumeration). Changes nothing. Method GET only (405 + Allow otherwise; `GET`, `PUT`, `PATCH`, `DELETE` on `/reply` answer 405 `Allow: POST`); per-IP and per-token rate limit (429, Retry-After); no cookies read or set; strict response headers (no-store, nosniff, CSP default-src none, no-referrer).
+      security: []
+      parameters:
+        - {name: token, in: query, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: "Preview or `{accepted: false}`."
+          content:
+            application/json:
+              schema: {type: object}
+        '405':
+          description: Method not allowed.
+        '429':
+          description: Rate limited.
+  /api/v1/person-tickets/reply:
+    post:
+      tags: [Person Tickets]
+      operationId: personTicketReply
+      summary: "Public: submit the reply text (no sign-in)"
+      description: >-
+        Body `{token, text, choice?, task?}` as `application/json` (415 otherwise; no CORS). Text 1-4000 characters; 2.0.139: with `choice: "expected"` (the predefined "expected work: I did this" answer, person page only; a manager token with a choice is not accepted) the text may be empty and `task` (optional, one line, at most 120 characters) names the task; the server writes the answer in the ticket language. If the alert_intent rule that opened the ticket has `auto_close_expected` on and the reply is the predefined answer WITHOUT free text, the ticket (never the alert) is closed by `system` with a note and the audit entry `person_ticket_auto_closed`; free text never closes. Every accepted reply sends one notification (`PERSON_TICKET_REPLY` / `PERSON_TICKET_MANAGER_REPLY`, both languages, category data_activity, the channels' severity and category filters apply, plus the ticket creator's user mail when set; the reply text is not included). Invalid `choice` or `task` answers 400 before the token is checked. Text stored as plain text and never rendered as HTML. The token is bound to one ticket and one recipient, expires (default 14 days), is stored only as a SHA-256 hash, is compared in constant time and accepts at most 5 replies in total (atomic). Per-IP and per-token rate limits (429). Every failure after the body checks answers the same `{accepted: false}`. No cookies read or set; changes no configuration; writes an audit entry. The reply is assessed in the background.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: {type: string}
+                text: {type: string, maxLength: 4000}
+                choice: {type: string, enum: [expected]}
+                task: {type: string, maxLength: 120}
+      responses:
+        '200':
+          description: "`{accepted: true}` or `{accepted: false}`."
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          description: Malformed body or text length (checked before the token, reveals nothing about it).
+        '405':
+          description: Method not allowed.
+        '415':
+          description: Content type is not application/json.
+        '429':
+          description: Rate limited.

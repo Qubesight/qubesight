@@ -1,0 +1,17 @@
+QubeSight assistant — third-party components (control-plane image, /app/embed)
+
+NO language model is bundled in this image or downloaded by it: the customer supplies their own GGUF model, which the llama.cpp server below runs.
+The licence of that model applies between the customer and the model's publisher.
+
+1) llama.cpp (github.com/ggml-org/llama.cpp, tag b13263) — MIT License. Licences of llama.cpp and of the code it vendors
+   (cpp-httplib, nlohmann/json, stb_image, miniaudio, subprocess.h, sha1/sha256/xxhash, llamafile sgemm): /usr/share/licenses/qubesight/llama.cpp/
+   Copyright (c) 2023-2026 The ggml authors
+   Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation
+   files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy,
+   modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software
+   is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice shall be
+   included in all copies or substantial portions of the Software.
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+   OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+   LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+   IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

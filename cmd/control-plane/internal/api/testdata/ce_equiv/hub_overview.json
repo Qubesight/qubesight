@@ -1,0 +1,147 @@
+200
+{
+  "assistant": {
+    "external_active": false,
+    "local_available": false
+  },
+  "at_work": [],
+  "inbox": [
+    {
+      "count": 0,
+      "link": "/assistant/hub?tab=decisions\u0026source=automation_proposals",
+      "reason": "not_licensed",
+      "reason_text": {
+        "en": "Enterprise feature",
+        "tr": "Enterprise özelliği"
+      },
+      "source": "automation_proposals",
+      "state": "needs_setup"
+    },
+    {
+      "count": 0,
+      "detail": {
+        "chat": 0,
+        "mcp": 0
+      },
+      "link": "/assistant/hub?tab=decisions\u0026source=change_proposals",
+      "source": "change_proposals",
+      "state": "clear"
+    },
+    {
+      "count": 0,
+      "link": "/assurance/sensitive?tab=ai",
+      "reason": "not_licensed",
+      "reason_text": {
+        "en": "Enterprise feature",
+        "tr": "Enterprise özelliği"
+      },
+      "source": "sensitive_review",
+      "state": "needs_setup"
+    },
+    {
+      "count": 0,
+      "link": "/assurance/sensitive?tab=masking",
+      "source": "masking",
+      "state": "clear"
+    },
+    {
+      "count": 0,
+      "link": "/assurance/tickets",
+      "reason": "not_licensed",
+      "reason_text": {
+        "en": "Enterprise feature",
+        "tr": "Enterprise özelliği"
+      },
+      "source": "tickets",
+      "state": "needs_setup"
+    }
+  ],
+  "jobs": [
+    {
+      "availability": "needs_setup",
+      "edition": "community",
+      "id": "ask",
+      "link": "/assistant",
+      "reason": "no_llm",
+      "reason_text": {
+        "en": "No language model: the local model is not available and no large model is set up",
+        "tr": "Dil modeli yok: yerel model indirilmemiş ve büyük model tanımlı değil"
+      }
+    },
+    {
+      "availability": "needs_setup",
+      "edition": "community",
+      "id": "report",
+      "link": "/reports?tab=create",
+      "reason": "no_llm",
+      "reason_text": {
+        "en": "No language model: the local model is not available and no large model is set up",
+        "tr": "Dil modeli yok: yerel model indirilmemiş ve büyük model tanımlı değil"
+      }
+    },
+    {
+      "availability": "needs_setup",
+      "edition": "community",
+      "id": "alert_explain",
+      "link": "/assurance/alerts",
+      "reason": "no_llm",
+      "reason_text": {
+        "en": "No language model: the local model is not available and no large model is set up",
+        "tr": "Dil modeli yok: yerel model indirilmemiş ve büyük model tanımlı değil"
+      }
+    },
+    {
+      "availability": "needs_setup",
+      "edition": "enterprise",
+      "id": "tickets",
+      "link": "/assurance/tickets",
+      "reason": "not_licensed",
+      "reason_text": {
+        "en": "Enterprise feature",
+        "tr": "Enterprise özelliği"
+      }
+    },
+    {
+      "availability": "needs_setup",
+      "edition": "enterprise",
+      "id": "compliance",
+      "link": "/assurance/audit?tab=compliance",
+      "reason": "not_licensed",
+      "reason_text": {
+        "en": "Enterprise feature",
+        "tr": "Enterprise özelliği"
+      }
+    },
+    {
+      "availability": "needs_setup",
+      "edition": "enterprise",
+      "id": "sensitive_review",
+      "link": "/assurance/sensitive?tab=ai",
+      "reason": "not_licensed",
+      "reason_text": {
+        "en": "Enterprise feature",
+        "tr": "Enterprise özelliği"
+      }
+    },
+    {
+      "availability": "ok",
+      "edition": "community",
+      "id": "masking",
+      "link": "/assurance/sensitive?tab=masking",
+      "pending": 0
+    },
+    {
+      "availability": "ok",
+      "edition": "community",
+      "id": "change_proposals",
+      "link": "/assistant",
+      "pending": 0
+    }
+  ],
+  "paused": false,
+  "today": {
+    "proposals": 0,
+    "runs": 0,
+    "tokens": 0
+  }
+}

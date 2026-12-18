@@ -1,0 +1,89 @@
+tags:
+  - name: User preferences
+    description: |
+      Personal UI preferences stored on the server per signed-in account (2.0.139; for now the dashboard layout), so a layout follows the person to
+      another browser. The row belongs to the session's account (`username`; local, LDAP and SSO accounts alike); the identity never comes from the
+      request, so no one can read or write another account's rows. Every role may use these endpoints, including auditor and access manager: it is a
+      personal UI preference, not product configuration, so no audit event is written. Keys match `^[a-z0-9._-]{1,80}$` and must start with an allowed
+      prefix (`dashboard.layout.`). A value is any JSON, 32 KB at most when serialised; at most 50 keys per account. Rows are deleted when the account is
+      deleted and are part of the PostgreSQL dump (config backup). PostgreSQL table `user_preferences` (migration 099).
+paths:
+  /api/v1/me/preferences/{key}:
+    parameters:
+      - name: key
+        in: path
+        required: true
+        schema: {type: string, pattern: '^[a-z0-9._-]{1,80}$'}
+        description: Preference key; must start with `dashboard.layout.`.
+    get:
+      tags: [User preferences]
+      operationId: getUserPreference
+      summary: Read one of the caller's own preferences
+      description: Roles - any signed-in account. Returns `{key, value, updated_at}`; when the account has nothing stored under a valid key the answer is still 200 with `value` and `updated_at` both `null` (not an error, because the UI reads it on every load). No side effects.
+      responses:
+        '200':
+          description: The preference.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  key: {type: string}
+                  value: {description: Any JSON value; null when nothing is stored.}
+                  updated_at: {type: string, format: date-time, nullable: true}
+        '400':
+          description: Invalid key.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          description: The metadata database is unavailable.
+    put:
+      tags: [User preferences]
+      operationId: putUserPreference
+      summary: Save one of the caller's own preferences
+      description: |
+        Roles - any signed-in account. Body `{"value": <any JSON>}`; replaces the stored value. 400 for an invalid key or body, 413 when the serialised
+        value is over 32 KB, 409 when a new key would exceed 50 keys for the account (updating an existing key is always allowed).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value]
+              properties:
+                value: {description: Any JSON value.}
+      responses:
+        '200':
+          description: Saved; returns `{key, value, updated_at}`.
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          description: Invalid key or body.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: More than 50 keys.
+        '413':
+          description: Value larger than 32 KB.
+        '503':
+          description: The metadata database is unavailable.
+    delete:
+      tags: [User preferences]
+      operationId: deleteUserPreference
+      summary: Delete one of the caller's own preferences
+      description: Roles - any signed-in account. Idempotent; 204 whether or not the key existed.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '204':
+          description: Deleted.
+        '400':
+          description: Invalid key.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          description: The metadata database is unavailable.

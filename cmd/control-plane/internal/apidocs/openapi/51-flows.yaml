@@ -1,0 +1,513 @@
+# Flows (2.0.139, docs/ORCHESTRATION_AGENTS.md "Akışlar"): chained automations. A flow is a trigger, zero or more agent steps and exactly one final condition step;
+# every branch of the condition ends in one action with a mode (preview | approval | automatic).
+tags:
+  - name: Flows
+    description: >-
+      Assistant -> Flows. Definition JSON v1 `{trigger{type,filter}, steps[], limits}`; at most 6 steps (agent steps first, then one `condition` step whose
+      last branch is `else`). Unknown keys are rejected. An own (inline) agent step may carry `model_provider_id`: absent or `0` = the active provider, a positive id = that configured provider (unusable at run time: the active provider is used and the run notes it), `-1` = the built-in local model (no tools: a step with `-1` and `tools` is 400 on `.tools`; its prompt is cut to the local budget; a flow whose agent steps all use `-1` runs without an active large-model provider). A step that references a saved agent (`ref`) runs with that agent's model, including the built-in local model (`-1` on the agent, see `PUT /api/v1/agents/{id}`; tools are dropped for it); such steps count as local for the same rule). Triggers: `sensitive_fp_queued`, `ticket_replied`, `alert_opened`, `schedule`, `manual`. Actions:
+      `add_to_group`, `mark_false_positive`, `open_person_ticket`, `write_alarm_note`, `propose_masking_rules`, `send_to_decision_center`, `none`.
+      Automatic mode is limited to `add_to_group`, `mark_false_positive`, `open_person_ticket`, needs a clean preview run after the last definition
+      change plus an administrator's confirmation, and is bounded by per-run and per-day caps; the global orchestration pause stops flows. Capability
+      `ai_tickets` (Enterprise) for everything except the read-only list and catalog (`analytics`). Roles: read admin, analyst, dba, auditor; changes admin.
+
+      Contract notes. (1) Every error answer of these routes is `{status:"failed", code, error, error_en, ...}`. Codes: `bad_request`, `unauthenticated`, `forbidden`, `not_found`,
+      `flow_not_found`, `name_taken`, `invalid_definition`, `invalid_branch`, `version_required`, `stale_version` (409: the flow was changed by someone else; reload), `flow_invalid`
+      (409: the stored definition cannot be read by this version), `requires_preview`, `requires_confirm`, `not_allow_listed`, `no_sample`, `flows_unavailable`, `queue_full` (429:
+      at most 3 queued manual/preview runs per flow, 200 queued real runs), `rate_limited` (429: 6 preview requests per user per minute), `use_preview_route`, `conflict`, `internal`.
+      (2) Every branch has a stable `id` (generated when missing, `b1`, `b2` ...); `/automatic` names branches by id. (3) A branch result has `mode` (the mode that RUNS) and optionally
+      `requested_mode` (the user's intent): a save that cannot be automatic yet lowers `mode` to `approval` and keeps `requested_mode: automatic`; `/automatic` with empty `enable`/`disable`
+      promotes those branches once each has a qualifying preview. (4) A branch may be switched to automatic only if THAT branch matched in an error-free preview run started by an
+      administrator after the last definition change (`preview_branches` on the flow). (5) Automatic add_to_group is applied only for the assistant verdict `correct`, automatic
+      mark_false_positive only for `wrong`; otherwise the step is downgraded to approval with the reason in `outputs.downgraded`. (6) Step statuses: `applying` (written BEFORE an automatic action
+      is applied), `executed`, `previewed`, `proposed`, `skipped`, `failed`, `undone`, `unknown` (the run was interrupted while applying: never re-applied, check by hand; a failure alert is raised).
+      Run statuses: `queued`, `running`, `done`, `failed`, `cancelled`, `skipped_budget`, `skipped_paused`. While orchestration is paused queued runs stay queued and run after resume.
+      (7) Step outputs of agent steps that the caller's role may not read are replaced by exactly `{"redacted": true}`. (9) Decision Center approve/reject of a flow proposal (`POST /api/v1/agents/proposals/{id}/decision`) refuses with `{status:"failed", code, error, error_en}`; codes `forbidden`, `hash_mismatch`, `proposal_not_found`, `proposal_cancelled`, `already_decided`, `expired`, `subject_changed` (the finding was decided or re-reviewed meanwhile; the proposal is cancelled), `integrity_failed`, `unavailable`. Decision rows of flow proposals carry `via`, `source_kind:"flow"`, `flow_id`, `flow_run_id` and `kind` (the action name). (8) Trigger `sensitive_fp_queued` fires for every AI-reviewed finding
+      that has no human decision yet (`verdicts` filter default: correct, review, wrong); trigger fields `confidence` (confidence of the VERDICT), `verdict`, and the derived `sensitivity`
+      (0-100 likelihood the column IS sensitive: verdict correct = confidence, wrong = 100 - confidence, review = 50).
+
+paths:
+  /api/v1/flows:
+    get:
+      tags: [Flows]
+      operationId: flowsList
+      summary: List flows
+      description: >-
+        Returns `{availability, flows[], paused}`. Each flow carries `state` (disabled | enabled | error), `preview_ok`, a plain-language `summary{tr,en}`, `branch_notes[]`,
+        `automatic_branches[]` and `last_run`. Also `summary_en` (flat copy of `summary.en`), `preview_branches[]` (indexes) and `preview_branch_ids[]` (the same proof as branch ids, the ones `/automatic` takes; empty after any definition change), `definition_version`, `invalid` / `invalid_reason{tr,en}` (state `invalid`: the stored definition cannot be read by this version; the flow never runs and cannot be enabled). Every reader role gets the summary and the branch notes. Roles: admin, analyst, dba, auditor.
+      responses:
+        '200':
+          description: Flows.
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled.
+    post:
+      tags: [Flows]
+      operationId: flowsCreate
+      summary: Create a flow
+      description: >-
+        Body `{name, name_en?, definition}`. The flow is created DISABLED and can never start in automatic mode: automatic branches are lowered to `approval`
+        (`downgraded_automatic` in the answer says how many). 400 with `{valid:false, error, error_en, path}` for an invalid definition; 409 when the name is taken.
+        Roles: admin (console session). Audited (`flow_created`).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          description: Invalid definition or name.
+        '409':
+          description: A flow with this name exists.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled.
+  /api/v1/flows/catalog:
+    get:
+      tags: [Flows]
+      operationId: flowsCatalog
+      summary: Trigger, field, action and operator catalog
+      description: >-
+        Everything a client needs to build a definition: `triggers[]` (fields usable as `trigger.<field>`, filter fields), `actions[]` (triggers, modes, automatic allow-list flag,
+        undoable), `operators`, `output_types`, `read_roles`, `modes`, `automatic_allow_list`, `limits`, `read_tools[]`, `alert_kinds[]`. Roles: admin, analyst, dba, auditor.
+      responses:
+        '200':
+          description: Catalog.
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled.
+  /api/v1/flows/validate:
+    post:
+      tags: [Flows]
+      operationId: flowsValidate
+      summary: Validate a definition without saving
+      description: >-
+        Body `{definition, flow_id?}`. Always 200: `{valid:true, definition, summary, notes}` or `{valid:false, error, error_en, path}`. Nothing is stored and the request is not audited.
+        `flow_id` makes `notes` reflect that flow's preview and automatic state. Roles: admin (console session).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Validation result.
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled.
+  /api/v1/flows/runs:
+    get:
+      tags: [Flows]
+      operationId: flowsRuns
+      summary: Recent flow runs
+      description: >-
+        Query `flow` (flow id; 0 or absent: all flows), `limit` (1-500). Newest first; trigger data is omitted in the list. Every item also carries the outcome columns `steps`, `matched_branch`, `action`, `result_status`, `proposals`, `automatic_applied`. (A path like `/flows/{id}/runs` would conflict with
+        `/flows/runs/{run}` in the router, so the flow is a query parameter.) Roles: admin, analyst, dba, auditor.
+      parameters:
+        - {name: flow, in: query, required: false, schema: {type: integer}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 500}}
+      responses:
+        '200':
+          description: Runs.
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled.
+  /api/v1/flows/runs/{run}:
+    get:
+      tags: [Flows]
+      operationId: flowsRun
+      summary: One flow run with its steps
+      description: >-
+        Returns `{run, steps[], proposals{}}` (`run.error` Turkish and `run.error_en` English). Outputs of agent steps the caller's role may not read are `{"redacted": true}`. Steps are `agent` (outputs, tokens, model), `condition` (matched branch and per-clause trace) and `result` (action, mode, status executed |
+        previewed | proposed | skipped | failed | undone, `proposal_id`, outputs; stored values are masked). `proposals` maps proposal ids to their status. Roles: admin, analyst, dba, auditor.
+      parameters:
+        - {name: run, in: path, required: true, schema: {type: integer}}
+      responses:
+        '200':
+          description: Run.
+          content:
+            application/json:
+              schema: {type: object}
+        '404':
+          description: Unknown run.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled.
+  /api/v1/flows/runs/{run}/steps/{n}/undo:
+    post:
+      tags: [Flows]
+      operationId: flowsUndoStep
+      summary: Undo an automatically applied step
+      description: >-
+        Only a `result` step that was applied automatically on the sensitive-data actions (`add_to_group`, `mark_false_positive`) has an undo record; a person ticket cannot
+        be undone. The step is claimed once, so a double click cannot undo twice (409 on the second). Roles: admin (console session). Audited (`flow_step_undone`).
+      parameters:
+        - {name: run, in: path, required: true, schema: {type: integer}}
+        - {name: n, in: path, required: true, schema: {type: integer}}
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Undone.
+          content:
+            application/json:
+              schema: {type: object}
+        '404':
+          description: Unknown run or step.
+        '409':
+          description: The step cannot be undone or was already undone.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled.
+  /api/v1/flows/runs/{run}/steps/{n}/ack:
+    post:
+      tags: [Flows]
+      operationId: flowsAckStep
+      summary: Acknowledge a send_to_decision_center step
+      description: >-
+        The approval of a `send_to_decision_center` proposal changes nothing; it records that a person looked at it. Body `{note?}`. Roles: admin (console session). Audited
+        (`flow_decision_acknowledged`).
+      parameters:
+        - {name: run, in: path, required: true, schema: {type: integer}}
+        - {name: n, in: path, required: true, schema: {type: integer}}
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Acknowledged.
+          content:
+            application/json:
+              schema: {type: object}
+        '404':
+          description: Unknown run or step.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled.
+  /api/v1/flows/{id}:
+    get:
+      tags: [Flows]
+      operationId: flowsGet
+      summary: One flow
+      description: >-
+        Same shape as a list item. Roles: admin, analyst, dba, auditor.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+      responses:
+        '200':
+          description: Flow.
+          content:
+            application/json:
+              schema: {type: object}
+        '404':
+          description: Unknown flow.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled.
+    put:
+      tags: [Flows]
+      operationId: flowsUpdate
+      summary: Edit a flow (name and/or definition)
+      description: >-
+        Body `{name?, name_en?, definition?, version|definition_version}`. `version` (the `definition_version` the client edited) is REQUIRED when the definition changes: a mismatch is 409 `stale_version` and nothing is written (name and definition are one transaction); names are at most 120 characters (`name_en` too). A changed definition (compared in canonical form) clears the automatic confirmation and the preview proof, raises the definition
+        version and lowers automatic branches to `approval`; sending the same definition again resets nothing (`definition_changed:false`). Roles: admin (console session). Audited (`flow_updated`).
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          description: Invalid definition or name.
+        '404':
+          description: Unknown flow.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled.
+    delete:
+      tags: [Flows]
+      operationId: flowsDelete
+      summary: Delete a flow and its runs
+      description: >-
+        Roles: admin (console session). Audited (`flow_deleted`).
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Deleted.
+          content:
+            application/json:
+              schema: {type: object}
+        '404':
+          description: Unknown flow.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled.
+  /api/v1/flows/{id}/enable:
+    post:
+      tags: [Flows]
+      operationId: flowsEnable
+      summary: Enable or disable a flow
+      description: >-
+        Body `{enabled}`. Enabling sets the trigger cursor to the database time: the flow sees findings from that moment on, not the backlog; enabling an already enabled flow does nothing. 409 `flow_invalid` for a flow whose stored definition cannot be read. Roles: admin (console session). Audited.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: {type: object}
+        '404':
+          description: Unknown flow.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled.
+  /api/v1/flows/{id}/automatic:
+    post:
+      tags: [Flows]
+      operationId: flowsAutomatic
+      summary: Confirm automatic mode for chosen branches
+      description: >-
+        Body `{definition_version, enable[], disable[], confirm}` (branch ids; branches not named are left unchanged; with both lists empty the branches whose `requested_mode` is `automatic` are enabled).
+        `definition_version` is required (409 `stale_version` on mismatch). Only allow-listed actions can be enabled (400 `not_allow_listed`). 409 `requires_preview` with `branches[{branch,id,label,ok,reason{tr,en}}]`
+        until every enabled branch matched in an error-free preview run started by an administrator after the last definition change; 409 `requires_confirm` until `confirm:true`. Records the confirming administrator.
+        Roles: admin (console session). Audited (`flow_mode_changed`).
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Updated flow.
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          description: Branch not allowed.
+        '404':
+          description: Unknown flow.
+        '409':
+          description: Preview or confirmation missing.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled.
+  /api/v1/flows/{id}/run:
+    post:
+      tags: [Flows]
+      operationId: flowsRunNow
+      summary: Run a flow now (live)
+      description: >-
+        Always a LIVE run (branch modes are really applied); the body is empty. A body with a `preview` key is 400 `use_preview_route`: previews use `POST /api/v1/flows/{id}/preview`.
+        Allowed even when the flow is disabled. The run is queued and picked up by the background loop within about 30 seconds. 409 when flows are unavailable, paused or the flow is invalid.
+        Roles: admin (console session). Audited (`flow_run_requested`).
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '202':
+          description: Queued (`run_id`, `run_ids`, `preview:false`).
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          description: Body carries a preview flag.
+        '404':
+          description: Unknown flow.
+        '409':
+          description: Unavailable, paused or invalid.
+        '429':
+          description: Too many queued manual runs for this flow (`queue_full`).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled.
+  /api/v1/flows/{id}/preview:
+    post:
+      tags: [Flows]
+      operationId: flowsPreview
+      summary: Preview a flow (applies nothing)
+      description: >-
+        Queues preview runs: every branch is recorded as what it would do and nothing is applied. On finding-based triggers it samples up to 5 existing matching items (409 `no_sample` when
+        there are none). The run records the requester's role: only previews started by an administrator count as proof for switching branches to automatic. A non-administrator may preview only
+        when their role is allowed the read tools and the read role of every agent step (403 otherwise). At most 6 preview requests per user per minute (429 `rate_limited`) and 3 queued
+        manual/preview runs per flow (429 `queue_full`); previews do not count against the hourly real-trigger cap. Roles: admin, analyst, dba (console session). Audited (`flow_preview_requested`).
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '202':
+          description: Queued (`run_id`, `run_ids`, `preview:true`).
+          content:
+            application/json:
+              schema: {type: object}
+        '404':
+          description: Unknown flow.
+        '409':
+          description: Unavailable, paused, invalid flow or no sample.
+        '429':
+          description: Rate limit or queue cap.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled.
+  /api/v1/flows/draft:
+    post:
+      tags: [Flows]
+      operationId: flowsDraft
+      summary: Draft a flow from a plain-language description (AI)
+      description: >-
+        Body `{prompt, lang?}`. The model returns a draft definition that is validated like any other (never saved, never automatic); the answer is `{draft{name,name_en,definition}, summary, notes}`
+        or 422 `draft_invalid` (body carries the last validator message in `error`/`error_en` and `attempts`:3). The first answer is followed by at most 2 repair attempts that feed the validator's error back to the model; harmless deviations (missing or misplaced else branch, wrapped params, unquoted text values, unknown extra fields) are normalised, a mode is never raised to automatic. Needs the active LLM provider; rate limited. Roles: admin (console session). Audited (`flow_draft_requested`).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Draft.
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          description: Bad prompt.
+        '409':
+          description: No usable LLM provider.
+        '429':
+          description: Rate limited.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled.
+  /api/v1/agents/draft:
+    post:
+      tags: [Flows]
+      operationId: agentsDraft
+      summary: Draft an agent from a plain-language description (AI)
+      description: >-
+        Body `{prompt, lang?}`. Returns `{draft{name,name_en,goal,goal_en,tools,read_role,suggested_outputs}}` validated like a saved agent (read tools only); nothing is saved. Same repair loop as the flow draft (422 `draft_invalid` after 3 answers).
+        Roles: admin (console session). Audited (`agent_draft_requested`).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Draft.
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          description: Bad prompt.
+        '409':
+          description: No usable LLM provider.
+        '429':
+          description: Rate limited.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled.

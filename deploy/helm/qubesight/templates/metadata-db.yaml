@@ -1,0 +1,78 @@
+{{- if .Values.metadataDb.enabled }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "qubesight.fullname" . }}-metadata-db
+  labels:
+    {{- include "qubesight.labels" . | nindent 4 }}
+    app.kubernetes.io/component: metadata-db
+spec:
+  serviceName: {{ include "qubesight.fullname" . }}-metadata-db
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "qubesight.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: metadata-db
+  template:
+    metadata:
+      labels:
+        {{- include "qubesight.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: metadata-db
+    spec:
+      containers:
+        - name: postgres
+          image: "{{ .Values.global.imageRegistry }}{{ .Values.metadataDb.image.repository }}:{{ .Values.metadataDb.image.tag }}"
+          imagePullPolicy: {{ .Values.metadataDb.image.pullPolicy }}
+          ports:
+            - name: postgresql
+              containerPort: 5432
+              protocol: TCP
+          env:
+            - name: POSTGRES_DB
+              value: {{ .Values.metadataDb.auth.database | quote }}
+            - name: POSTGRES_USER
+              value: {{ .Values.metadataDb.auth.username | quote }}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "qubesight.fullname" . }}-secrets
+                  key: postgres-password
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          resources:
+            {{- toYaml .Values.metadataDb.resources | nindent 12 }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- if .Values.metadataDb.storage.storageClass }}
+        storageClassName: {{ .Values.metadataDb.storage.storageClass | quote }}
+        {{- else if .Values.global.storageClass }}
+        storageClassName: {{ .Values.global.storageClass | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.metadataDb.storage.size | quote }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "qubesight.fullname" . }}-metadata-db
+  labels:
+    {{- include "qubesight.labels" . | nindent 4 }}
+    app.kubernetes.io/component: metadata-db
+spec:
+  type: ClusterIP
+  ports:
+    - port: 5432
+      targetPort: postgresql
+      protocol: TCP
+      name: postgresql
+  selector:
+    {{- include "qubesight.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: metadata-db
+{{- end }}

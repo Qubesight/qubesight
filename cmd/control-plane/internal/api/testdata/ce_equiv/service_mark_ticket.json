@@ -1,0 +1,110 @@
+## GET ticket
+404
+{
+  "detail": "ticket bulunamadı",
+  "detail_en": "ticket not found",
+  "error": "ticket bulunamadı",
+  "error_en": "ticket not found",
+  "status": "failed"
+}
+## POST ticket
+404
+{
+  "detail": "ticket bulunamadı",
+  "detail_en": "ticket not found",
+  "error": "ticket bulunamadı",
+  "error_en": "ticket not found",
+  "status": "failed"
+}
+## POST ticket undo
+404
+{
+  "detail": "ticket bulunamadı",
+  "detail_en": "ticket not found",
+  "error": "ticket bulunamadı",
+  "error_en": "ticket not found",
+  "status": "failed"
+}
+## POST alert (unknown)
+404
+{
+  "detail": "alarm bulunamadı",
+  "detail_en": "alert not found",
+  "error": "alarm bulunamadı",
+  "error_en": "alert not found",
+  "status": "failed"
+}
+## POST bad source
+400
+{
+  "detail": "kaynak alert, ticket ya da account olmalı",
+  "detail_en": "source must be alert, ticket or account",
+  "error": "kaynak alert, ticket ya da account olmalı",
+  "error_en": "source must be alert, ticket or account",
+  "status": "failed"
+}
+## POST account
+200
+{
+  "changed": true,
+  "items_resolved": 0,
+  "state": {
+    "account": {
+      "client_ip": "",
+      "created_by": "admin",
+      "db_type": "",
+      "db_user": "svc_app",
+      "department": "",
+      "id": 1,
+      "kind": "service",
+      "mail": "",
+      "manager_mail": "",
+      "manager_name": "",
+      "name": "",
+      "note": "Uygulama hesabı olarak işaretlendi / marked as application account (needs-mapping)",
+      "server": "srv1",
+      "source": "manual",
+      "source_state": "",
+      "updated_by": "admin"
+    },
+    "db_user": "svc_app",
+    "marked": true,
+    "server": "srv1",
+    "service": true
+  },
+  "tickets_closed": null
+}
+## GET account
+200
+{
+  "account": {
+    "client_ip": "",
+    "created_by": "admin",
+    "db_type": "",
+    "db_user": "svc_app",
+    "department": "",
+    "id": 1,
+    "kind": "service",
+    "mail": "",
+    "manager_mail": "",
+    "manager_name": "",
+    "name": "",
+    "note": "Uygulama hesabı olarak işaretlendi / marked as application account (needs-mapping)",
+    "server": "srv1",
+    "source": "manual",
+    "source_state": "",
+    "updated_by": "admin"
+  },
+  "db_user": "svc_app",
+  "marked": true,
+  "server": "srv1",
+  "service": true
+}
+## GET existing ticket
+200
+{
+  "db_user": "svc_two",
+  "marked": false,
+  "server": "srv2",
+  "service": false
+}

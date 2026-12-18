@@ -1,0 +1,244 @@
+# People from a database (2.0.122; internal/dirsync, migration 081). Capability `identity`. A source runs ONE read-only SELECT on a customer database
+# and fills the account directory. Roles: read admin, access_manager, auditor (auditor sees no connection or query text); write, test, preview and
+# sync admin, access_manager. Every change, test, preview and sync is in the admin audit log (category `account`).
+tags:
+  - name: Directory Database Sources
+    description: >-
+      Directory sync sources. Each source has its own connection (password stored encrypted, never returned; TLS mode and CA like scan targets,
+      default `verify`), one SELECT (checked when saved and again before every run, executed in a read-only transaction where the engine has one,
+      60 s time limit, 200,000 row cap), a column mapping (automatic from the same Turkish/English header names as the CSV people list) and an
+      optional daily schedule (HH:MM UTC, runs once per cluster). Rows that disappear from the source are flagged `gone` in the directory, never
+      deleted; hand-edited entries are not overwritten unless `source_wins` is set. PostgreSQL, MySQL, SQL Server and Oracle only.
+
+paths:
+  /api/v1/assurance/identity/directory/db-sources:
+    get:
+      tags: [Directory Database Sources]
+      operationId: directoryDbSourcesList
+      summary: List database sources with their last run state
+      description: >-
+        Roles: admin, access_manager, auditor. For roles that cannot edit (`can_edit` false) host, port, database, user, query, CA, mapping and
+        error text are blanked. `row_cap`, `timeout_seconds` and `engines` describe the fixed limits.
+      responses:
+        '200':
+          description: Sources.
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Directory Database Sources]
+      operationId: directoryDbSourceCreate
+      summary: Add a database source (admin, access_manager)
+      description: >-
+        Body is the full draft (`name`, `engine`, `host`, `port`, `database`, `username`, `password` (required), `tls_mode`, `tls_ca_pem`, `query`,
+        `mapping`, `source_wins`, `schedule_mode` off|daily, `schedule_time` HH:MM UTC). The query must be one SELECT (or WITH ... SELECT) with no
+        write, lock or side-effect keyword; the address goes through the same host rules as scan targets. 400 with a bilingual message and `field`
+        otherwise; 409 for a duplicate name.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '201':
+          description: Created (the password is never returned; `has_password` says it exists).
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          description: Validation error.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: A source with this name exists.
+  /api/v1/assurance/identity/directory/db-sources/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer}}
+    get:
+      tags: [Directory Database Sources]
+      operationId: directoryDbSourceGet
+      summary: One source
+      description: 'Roles: admin, access_manager, auditor (auditor view is redacted as in the list).'
+      responses:
+        '200':
+          description: The source.
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Not found.
+    put:
+      tags: [Directory Database Sources]
+      operationId: directoryDbSourceUpdate
+      summary: Change a source (admin, access_manager)
+      description: >-
+        Full draft as for create. An empty `password` keeps the stored one, but only while engine, host, port and user are unchanged; otherwise 400
+        asks for the password again (a stored password is never sent to a different endpoint).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          description: Validation error.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Not found.
+        '409':
+          description: A source with this name exists.
+    delete:
+      tags: [Directory Database Sources]
+      operationId: directoryDbSourceDelete
+      summary: Delete a source (admin, access_manager)
+      description: >-
+        Removes the source and its run history. The directory entries it wrote STAY and become hand-managed entries (source `manual`, the gone flag
+        is cleared); no person is deleted.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Deleted; `entries_kept` counts the entries that stayed.
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Not found.
+  /api/v1/assurance/identity/directory/db-sources/test:
+    post:
+      tags: [Directory Database Sources]
+      operationId: directoryDbSourceTest
+      summary: Test the connection of a draft (admin, access_manager)
+      description: >-
+        Body is the draft plus optional `id` of a saved source. Connects and reads the server version; no query is run and nothing is saved. With an
+        `id` and an empty `password` the stored password is used only if engine, host, port and user are unchanged. Errors are classified and
+        bilingual (`kind`: auth, network, tls, permission, timeout, config, unsupported) and never contain the password or a connection string.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: '`{ok, version, duration_ms}`.'
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          description: Validation error.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '502':
+          description: The database refused or could not be reached (bilingual `error`, `error_en`, `kind`).
+  /api/v1/assurance/identity/directory/db-sources/preview:
+    post:
+      tags: [Directory Database Sources]
+      operationId: directoryDbSourcePreview
+      summary: Preview what a sync would do (admin, access_manager)
+      description: >-
+        Same body as test. Runs the query (read-only, time and row limited) and returns the result columns, the effective mapping, the first 20
+        mapped rows with their action (create, update, unchanged, protected, error), up to 20 row errors (for example an invalid mail), up to 20
+        people that would be flagged gone, and the counts. Nothing is written to the directory.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Preview.
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          description: Validation error (query refused by the guard, unknown mapping column ...).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          description: Settings the engine cannot use.
+        '502':
+          description: The database refused, timed out or could not be reached.
+  /api/v1/assurance/identity/directory/db-sources/{id}/sync:
+    post:
+      tags: [Directory Database Sources]
+      operationId: directoryDbSourceSync
+      summary: Sync now (admin, access_manager)
+      description: >-
+        Runs the saved source and applies the result in one transaction: new people are added, changed ones updated, people no longer in the source
+        flagged `gone` (never deleted); hand-edited entries stay unless `source_wins`. Rows with an invalid mail are skipped and counted. An empty
+        result changes nothing and fails. When the result was cut at the row cap nobody is flagged gone. 409 when this source is already running
+        (on any cluster node).
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: '`{run, counts}`.'
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Not found.
+        '409':
+          description: Already running.
+        '422':
+          description: Empty result or unusable settings (nothing changed).
+        '502':
+          description: The database refused, timed out or could not be reached.
+  /api/v1/assurance/identity/directory/db-sources/{id}/runs:
+    get:
+      tags: [Directory Database Sources]
+      operationId: directoryDbSourceRuns
+      summary: Last runs of a source
+      description: 'Roles: admin, access_manager, auditor (error text only for roles that can edit). Up to 30 runs are kept, newest first.'
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 30, default: 10}}
+      responses:
+        '200':
+          description: Runs with state, counts and error.
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'

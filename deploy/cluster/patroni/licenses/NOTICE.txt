@@ -1,0 +1,19 @@
+QubeSight Patroni image (PostgreSQL high availability, Enterprise cluster) - third-party notices
+
+This image is built on the postgres:16-alpine Docker official image and adds Patroni with its Python dependencies (pinned with
+hashes in deploy/cluster/patroni/requirements.txt) and the QubeSight start script (/usr/local/bin/qs-patroni, Business Source
+License 1.1, FK Labs LLC). All third-party software is unmodified.
+
+- postgresql/: the PostgreSQL licence (upstream COPYRIGHT of the PostgreSQL 16 source tree).
+- python/<package>/: the licence files of Patroni and of every pinned Python package, copied from the installed package metadata at
+  build time (python-etcd ships none; its upstream licence text is vendored). Installed versions:
+  /usr/share/doc/qubesight-image/python-packages.txt.
+- The Alpine packages (incl. python3, py3-psycopg2, py3-yaml) keep their licence metadata in the apk database
+  (`apk info -a <package>`); the exact package set is in /usr/share/doc/qubesight-image/os-packages.txt.
+
+Written offer for GPL/LGPL components (BusyBox, apk-tools, psycopg2 and any other GPL or LGPL package in this image; all
+unmodified): for at least three years after we last distribute this image, FK Labs LLC will give any third party, for a charge no more
+than the cost of physically performing source distribution, a complete machine-readable copy of the corresponding source code of
+those components, on request to support@fklabs.co (subject "Source code request", stating the image name and version). FK Labs
+fulfils a request by obtaining the source at exactly the versions in os-packages.txt / python-packages.txt from the Alpine Linux
+aports repository and package archive or from PyPI and sending it.

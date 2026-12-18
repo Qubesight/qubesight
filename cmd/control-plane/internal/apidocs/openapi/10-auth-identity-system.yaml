@@ -1,0 +1,4069 @@
+tags:
+  - name: Health
+    description: Liveness and readiness probes of the control plane. Public (no authentication).
+  - name: Authentication
+    description: |
+      Local / LDAP sign-in, sign-out, the current session and self-service password change.
+      Error bodies of these endpoints use the `{"error": "<code>", "message": "..."}` shape (`AuthError`).
+      While a session must change its password (`password_change_required`) or must enrol two-step verification
+      (`mfa_enrollment_required`), every other API returns `403` with that code until the step is completed.
+  - name: MFA
+    description: |
+      Built-in two-step verification (TOTP + one-time recovery codes) for the caller's own account. Every authenticated role,
+      including `auditor` and `access_manager`, may manage its own MFA. User-input errors (wrong password / code) return `400`, not `401`,
+      so that the web UI does not end the session. Responses carry `Cache-Control: no-store`.
+  - name: SSO
+    description: |
+      Single sign-on with an external OpenID Connect provider (authorization code + PKCE). The browser endpoints never return JSON to the user:
+      every outcome is a `302` redirect, either to the identity provider, back into the application, or to `/login?sso_error=<code>`.
+      SSO is available only when the `enterprise_auth` capability is enabled; otherwise the redirects behave as `not_configured`.
+  - name: Action Links
+    description: |
+      One-click links sent in alert e-mails (Guardium "excessive activity → ignore" proposals). The preview is public but reveals nothing
+      except that a sign-in is required; deciding requires a signed-in session. Requires the `guardium_management` capability.
+  - name: Identity & Access
+    description: |
+      Account, session, password-policy, LDAP, SSO, MFA-policy and segregation-of-duties (SoD) administration (Assurance Center → Identity & Access).
+      Requires the `enterprise_auth` capability. Readers: `admin`, `access_manager`, `auditor`. Account/session writes are reserved to
+      `access_manager` when the SoD policy is enforced, otherwise `admin` or `access_manager`. Identity configuration writes (password policy,
+      LDAP, SSO, MFA policy) are `admin` only. Every change is written to the self-audit chain.
+  - name: License
+    description: Offline license and cloud-marketplace subscription status, activation and metering. Requires the `offline_license` capability (always on, both editions); mutations are `admin` only.
+  - name: System
+    description: Platform metadata used by the UI shell (capabilities, display time zone, this API document), the asset inventory and administrator maintenance actions.
+paths:
+  /healthz:
+    get:
+      operationId: healthLiveness
+      tags: [Health]
+      summary: Liveness probe
+      description: |
+        Returns `200` when the process is up and (if configured) the PostgreSQL metadata repository answers a ping within 2 seconds;
+        otherwise `503`. Any HTTP method is accepted.
+      security: []
+      responses:
+        '200':
+          description: Healthy.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+              example: {status: ok, service: qubesight_control_plane, version: 2.0.45}
+        '503':
+          description: The metadata repository ping failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+              example: {status: unhealthy, service: qubesight_control_plane, error: 'metadata repository ping failed: ...'}
+  /ready:
+    get:
+      operationId: healthReady
+      tags: [Health]
+      summary: Simple readiness probe
+      description: Same check as `/healthz` (metadata repository ping) with `status` `ready` / `unready`. Any HTTP method is accepted.
+      security: []
+      responses:
+        '200':
+          description: Ready.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+              example: {status: ready, service: qubesight_control_plane}
+        '503':
+          description: Not ready.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+  /readyz:
+    get:
+      operationId: healthReadyz
+      tags: [Health]
+      summary: Full readiness probe
+      description: |
+        Checks PostgreSQL metadata (not configured, in-memory fallback or unreachable → not ready), ClickHouse and the worker's `/healthz`
+        (2-second timeout each). Used by load balancers and the HA cluster. Any HTTP method is accepted.
+      security: []
+      responses:
+        '200':
+          description: All dependencies are ready.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadyzStatus'
+        '503':
+          description: At least one dependency is not ready; `checks` names it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadyzStatus'
+              example: {status: not_ready, service: qubesight_control_plane, checks: {metadata: ok, clickhouse: unreachable, worker: ok}}
+
+  /api/v1/auth/login:
+    post:
+      operationId: authLogin
+      tags: [Authentication]
+      summary: Sign in with username and password
+      description: |
+        Authenticates a local account, or a directory account when LDAP is enabled (while LDAP is enabled only `admin` and `access_manager`
+        accounts may use a local password). On success sets the `qubesight_session` (HttpOnly) and `qubesight_csrf` cookies and returns the
+        session token. If the account has two-step verification, the password step returns `401` with `error: mfa_required` and a one-time
+        `mfa_token` instead; finish with `POST /api/v1/auth/mfa/verify`. Cross-site submissions (`Sec-Fetch-Site: cross-site`, or an `Origin`
+        header with a non-JSON content type) are rejected with `403 csrf_invalid`. Every attempt is written to the self-audit chain.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthLoginRequest'
+            example: {username: admin, password: '********'}
+      responses:
+        '200':
+          description: Signed in. Cookies are set.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthLoginResponse'
+        '400':
+          $ref: '#/components/responses/AuthBadRequest'
+        '401':
+          description: |
+            Invalid credentials (`invalid_credentials`), or the password was correct and a second step is required (`mfa_required`, body `AuthMFARequired`).
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/AuthError'
+                  - $ref: '#/components/schemas/AuthMFARequired'
+        '403':
+          description: '`account_disabled`, `local_login_disabled` (LDAP is on and the account is not a break-glass role), `no_role_mapped` (directory account without a role), or `csrf_invalid`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+        '405':
+          $ref: '#/components/responses/AuthMethodNotAllowed'
+        '423':
+          $ref: '#/components/responses/AuthLocked'
+        '429':
+          description: |
+            `too_many_attempts`: 20 failed sign-ins from the same client address within 10 minutes (per node). `Retry-After` gives the seconds
+            left. The last enabled admin and access manager are never locked by wrong passwords; this limit bounds guesses against them.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+        '503':
+          description: '`directory_unavailable` (LDAP unreachable), `mfa_unavailable`, or `login_unavailable` (the account record could not be read from PostgreSQL; sign-in fails closed instead of using a possibly stale cached copy).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+  /api/v1/auth/logout:
+    post:
+      operationId: authLogout
+      tags: [Authentication]
+      summary: Sign out
+      description: |
+        Revokes the presented session token and clears the session, CSRF and legacy cookies. For an SSO session a re-authentication cookie is
+        set so that the next SSO sign-in asks the identity provider for credentials again. POST only, so the CSRF check for cookie sessions
+        applies (a cross-site link cannot sign the user out); other methods get `405` and the session stays open. Allowed for every role.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Signed out.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OK'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '405':
+          $ref: '#/components/responses/AuthMethodNotAllowed'
+        '500':
+          description: '`revocation_failed`: the session could not be revoked.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+  /api/v1/auth/me:
+    get:
+      operationId: authMe
+      tags: [Authentication]
+      summary: Current user
+      description: Returns the signed-in user, role, scope and session flags. Allowed for every role (also while a password change or MFA enrolment is pending). Any HTTP method is accepted.
+      responses:
+        '200':
+          description: The current user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthMe'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/auth/change-password:
+    post:
+      operationId: authChangePassword
+      tags: [Authentication]
+      summary: Change own password
+      description: |
+        Changes the caller's own local password after checking the current password and the password policy (length, classes, history,
+        minimum age, username / common-password rules). Allowed for every role. Clears a pending `must_change_password` state.
+        A wrong current password counts toward the account lockout exactly like a failed sign-in; while the account is locked the current
+        password is not checked and `423` is returned.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, new_password]
+              properties:
+                current_password:
+                  type: string
+                  format: password
+                new_password:
+                  type: string
+                  format: password
+      responses:
+        '200':
+          description: Password changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OK'
+        '400':
+          description: |
+            `bad_request` (invalid JSON), `password_change_failed` (wrong current password, directory account, minimum age …) or
+            `password_policy` with the list of `violations`.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/AuthError'
+                  - $ref: '#/components/schemas/AuthPasswordPolicyViolation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '405':
+          $ref: '#/components/responses/AuthMethodNotAllowed'
+        '423':
+          $ref: '#/components/responses/AuthLocked'
+  /api/v1/auth/password-policy:
+    get:
+      operationId: authPasswordPolicy
+      tags: [Authentication]
+      summary: Effective password policy
+      description: Read-only password requirements so the change-password screen can show them in advance. Allowed for every role; contains no secrets.
+      responses:
+        '200':
+          description: The policy.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthPasswordPolicy'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '405':
+          $ref: '#/components/responses/AuthMethodNotAllowed'
+
+  /api/v1/auth/mfa/verify:
+    post:
+      operationId: mfaVerify
+      tags: [MFA]
+      summary: Complete sign-in with a second factor
+      description: |
+        Second step of a sign-in that returned `mfa_required`. Takes the one-time `mfa_token` (5-minute lifetime, attempt-limited) and a TOTP
+        code or a recovery code. On success the response, cookies and audit event are the same as `POST /api/v1/auth/login`; a recovery-code
+        sign-in also reports `recovery_codes_remaining`. Cross-site submissions are rejected like the login.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mfa_token, code]
+              properties:
+                mfa_token:
+                  type: string
+                  description: Token from the `mfa_required` response.
+                code:
+                  type: string
+                  description: 6-digit TOTP code or a recovery code.
+                  example: '123456'
+      responses:
+        '200':
+          description: Signed in.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthLoginResponse'
+        '400':
+          $ref: '#/components/responses/AuthBadRequest'
+        '401':
+          description: '`mfa_invalid_code` or `mfa_challenge_expired` (sign in again with the password).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+        '403':
+          description: '`account_disabled` or `csrf_invalid`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+        '405':
+          $ref: '#/components/responses/AuthMethodNotAllowed'
+        '423':
+          $ref: '#/components/responses/AuthLocked'
+        '503':
+          description: '`mfa_unavailable`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+  /api/v1/auth/mfa/status:
+    get:
+      operationId: mfaStatus
+      tags: [MFA]
+      summary: Own MFA status
+      description: Whether two-step verification is enabled by policy, required for the caller, enrolled, and how many recovery codes remain.
+      responses:
+        '200':
+          description: Status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MFAStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/MFAError'
+        '405':
+          $ref: '#/components/responses/AuthMethodNotAllowed'
+        '500':
+          $ref: '#/components/responses/MFAError'
+  /api/v1/auth/mfa/enroll/begin:
+    post:
+      operationId: mfaEnrollBegin
+      tags: [MFA]
+      summary: Start MFA enrolment
+      description: |
+        Verifies the password (and, when MFA is already enrolled, a current code — this replaces the device) and returns a new TOTP secret,
+        its `otpauth://` URI for a QR code and a short-lived `enroll_token`. Nothing is stored until `enroll/confirm` succeeds.
+        Not available for SSO accounts (`mfa_not_applicable`) or when the MFA policy is off (`mfa_disabled`).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MFAPasswordCode'
+      responses:
+        '200':
+          description: Enrolment started.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MFAEnrollStart'
+        '400':
+          $ref: '#/components/responses/MFAError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/MFAError'
+        '405':
+          $ref: '#/components/responses/AuthMethodNotAllowed'
+        '423':
+          $ref: '#/components/responses/AuthLocked'
+        '503':
+          $ref: '#/components/responses/MFAError'
+  /api/v1/auth/mfa/enroll/confirm:
+    post:
+      operationId: mfaEnrollConfirm
+      tags: [MFA]
+      summary: Finish MFA enrolment
+      description: Verifies the first code from the authenticator app and enables MFA. The recovery codes are returned ONLY in this response.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enroll_token, code]
+              properties:
+                enroll_token:
+                  type: string
+                code:
+                  type: string
+                  example: '123456'
+      responses:
+        '200':
+          description: Enrolled.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enrolled:
+                    type: boolean
+                    example: true
+                  replaced:
+                    type: boolean
+                    description: True when an existing device was replaced.
+                  recovery_codes:
+                    type: array
+                    items:
+                      type: string
+        '400':
+          $ref: '#/components/responses/MFAError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/MFAError'
+        '405':
+          $ref: '#/components/responses/AuthMethodNotAllowed'
+        '423':
+          $ref: '#/components/responses/AuthLocked'
+        '503':
+          $ref: '#/components/responses/MFAError'
+  /api/v1/auth/mfa/disable:
+    post:
+      operationId: mfaDisable
+      tags: [MFA]
+      summary: Turn off own MFA
+      description: Disables two-step verification for the caller (password + current code). Refused with `409 mfa_required_for_account` when the policy requires MFA for this account.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MFAPasswordCode'
+      responses:
+        '200':
+          description: Disabled.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enrolled:
+                    type: boolean
+                    example: false
+        '400':
+          $ref: '#/components/responses/MFAError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/MFAError'
+        '405':
+          $ref: '#/components/responses/AuthMethodNotAllowed'
+        '409':
+          $ref: '#/components/responses/MFAError'
+        '423':
+          $ref: '#/components/responses/AuthLocked'
+        '503':
+          $ref: '#/components/responses/MFAError'
+  /api/v1/auth/mfa/recovery-codes:
+    post:
+      operationId: mfaRegenerateRecoveryCodes
+      tags: [MFA]
+      summary: Regenerate recovery codes
+      description: Replaces all recovery codes (password + current code). The new codes are returned ONLY in this response.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MFAPasswordCode'
+      responses:
+        '200':
+          description: New codes.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  recovery_codes:
+                    type: array
+                    items:
+                      type: string
+        '400':
+          $ref: '#/components/responses/MFAError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/MFAError'
+        '405':
+          $ref: '#/components/responses/AuthMethodNotAllowed'
+        '409':
+          $ref: '#/components/responses/MFAError'
+        '423':
+          $ref: '#/components/responses/AuthLocked'
+        '503':
+          $ref: '#/components/responses/MFAError'
+
+  /api/v1/auth/sso/status:
+    get:
+      operationId: ssoPublicStatus
+      tags: [SSO]
+      summary: SSO availability for the sign-in page
+      description: Narrow, secret-free status used by the sign-in page to show the "Sign in with SSO" button. Public.
+      security: []
+      responses:
+        '200':
+          description: Status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SSOPublicStatus'
+        '405':
+          $ref: '#/components/responses/AuthMethodNotAllowed'
+  /api/v1/auth/login-info:
+    get:
+      operationId: loginInfo
+      tags: [Authentication]
+      summary: Sign-in page information (edition, first sign-in hint)
+      description: |
+        Narrow, secret-free information for the sign-in page. `edition` is the installation's effective edition (from the license; shown as
+        the card's badge). `first_login_hint` tells where the installation's generated initial passwords were stored, e.g.
+        `aws-secrets-manager` on an AWS Marketplace instance (the stack's Secrets Manager secret); it is returned only while the installation
+        administrator has never changed the generated password and is empty afterwards. No password, secret name, account detail or version
+        number. Public; the hint is cached for 30 seconds.
+      security: []
+      responses:
+        '200':
+          description: Sign-in page information.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [edition, first_login_hint]
+                properties:
+                  edition:
+                    type: string
+                    enum: ['', community, enterprise]
+                  first_login_hint:
+                    type: string
+                    enum: ['', aws-secrets-manager, azure-key-vault]
+        '405':
+          $ref: '#/components/responses/AuthMethodNotAllowed'
+  /api/v1/auth/oidc/authorize:
+    get:
+      operationId: ssoAuthorize
+      tags: [SSO]
+      summary: Start SSO sign-in (browser redirect)
+      description: |
+        Generates state, nonce and a PKCE verifier, stores them server-side, sets a random browser-binding cookie (`qubesight_sso_flow`, path
+        `/api/v1/auth/oidc`) and redirects the browser to the identity provider. Rate-limited per client (30/min). With `probe=1` and an
+        `admin` session it starts a test sign-in that opens no session and stores the result for `GET /api/v1/assurance/identity/sso/probe`.
+        Errors redirect to `/login?sso_error=<code>` (`not_configured`, `rate_limited`, `probe_forbidden`, `provider_unreachable`, `internal_error`).
+      security: []
+      parameters:
+        - name: return
+          in: query
+          required: false
+          description: In-app path to return to after sign-in (must start with a single `/`; `/login` and `/api/` are replaced by `/`).
+          schema:
+            type: string
+            maxLength: 512
+            default: /
+        - name: probe
+          in: query
+          required: false
+          description: '`1` starts an administrator test sign-in (requires an admin session cookie or token).'
+          schema:
+            type: string
+            enum: ['1']
+      responses:
+        '302':
+          description: Redirect to the identity provider, or to `/login?sso_error=<code>`.
+          headers:
+            Location:
+              schema:
+                type: string
+        '405':
+          $ref: '#/components/responses/AuthMethodNotAllowed'
+  /api/v1/auth/oidc/callback:
+    get:
+      operationId: ssoCallback
+      tags: [SSO]
+      summary: SSO redirect URI (browser redirect)
+      description: |
+        The identity provider returns the browser here. The handler consumes the one-time state together with the binding cookie, exchanges the
+        code with PKCE, validates the ID token (signature, issuer, audience, expiry, nonce, RFC 9207 `iss`), fetches userinfo when needed, maps
+        groups to a role, provisions/links the account, opens a session (same cookies as the password login) and redirects to the return path.
+        A probe flow stores the result and redirects to `/assurance/identity?tab=sso&probe=<id>`. Failures redirect to `/login?sso_error=<code>`
+        (`state_mismatch`, `access_denied`, `provider_error`, `token_exchange_failed`, `invalid_id_token`, `no_role`, `account_disabled`,
+        `username_conflict`, `rate_limited`, `not_configured`, `internal_error`). Rate-limited per client (60/min).
+      security: []
+      parameters:
+        - name: state
+          in: query
+          required: true
+          schema:
+            type: string
+            maxLength: 4096
+        - name: code
+          in: query
+          required: false
+          description: Authorization code (absent when the provider returns an error).
+          schema:
+            type: string
+            maxLength: 4096
+        - name: iss
+          in: query
+          required: false
+          description: Issuer identifier (RFC 9207); must equal the discovered issuer.
+          schema:
+            type: string
+        - name: error
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: error_description
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '302':
+          description: Redirect into the application, to the probe result page, or to `/login?sso_error=<code>`.
+          headers:
+            Location:
+              schema:
+                type: string
+        '405':
+          $ref: '#/components/responses/AuthMethodNotAllowed'
+
+  /api/v1/actions/preview:
+    get:
+      operationId: actionLinkPreview
+      tags: [Action Links]
+      summary: Preview an e-mail action link
+      description: |
+        Public preview of a one-click link from an alert e-mail. Without a session nothing about the proposal is revealed: a valid, usable
+        token returns `state: login_required` (plus the action and expiry); unusable tokens return `invalid`, `expired`, `used`, `revoked` or
+        `error`. The signed-in confirmation page uses `GET /api/v1/guardium/ignore/token/preview` for the details. Rate-limited per IP (30/min).
+      security: []
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Token state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionLinkPreview'
+        '429':
+          $ref: '#/components/responses/ActionLinkRateLimited'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+  /api/v1/assurance/users:
+    get:
+      operationId: identityListUsers
+      tags: [Identity & Access]
+      summary: List accounts
+      description: Lists QubeSight accounts with status, password age, MFA and scope. Roles `admin`, `access_manager`, `auditor`.
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: Case-insensitive substring of username, display name, e-mail or person reference.
+          schema:
+            type: string
+        - name: role
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [admin, analyst, dba, auditor, access_manager]
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [active, disabled, locked]
+      responses:
+        '200':
+          description: Accounts.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/IdentityUser'
+                  total:
+                    type: integer
+                  policy:
+                    $ref: '#/components/schemas/AuthPasswordPolicy'
+                  sod_enforced:
+                    type: boolean
+                  ldap_enforced:
+                    type: boolean
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+    post:
+      operationId: identityCreateUser
+      tags: [Identity & Access]
+      summary: Create a local account
+      description: |
+        Creates a local account. If `password` is empty a temporary password is generated and returned once (`temporary_password`); the user
+        must change it at first sign-in. A role conflict for the same person (`person_ref` or e-mail) is a warning, or `409` when SoD is enforced.
+        `409` also when LDAP is enabled and the role cannot sign in locally. Roles: `access_manager`, or `admin` when SoD is not enforced.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/IdentityUserInput'
+                - type: object
+                  required: [username, role]
+            example: {username: jdoe, display_name: Jane Doe, email: jdoe@example.com, role: analyst}
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/IdentityUser'
+                  warnings:
+                    type: array
+                    nullable: true
+                    items:
+                      type: string
+                  warnings_en:
+                    type: array
+                    nullable: true
+                    items:
+                      type: string
+                    description: English texts of `warnings`, in the same order.
+                  temporary_password:
+                    type: string
+                    description: Present only when the password was generated.
+        '400':
+          description: Invalid input (missing role, invalid username/role) or password policy violation (`violations`).
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/Error'
+                  - $ref: '#/components/schemas/IdentityPolicyViolation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+  /api/v1/assurance/users/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Account id.
+        schema:
+          type: string
+    get:
+      operationId: identityGetUser
+      tags: [Identity & Access]
+      summary: Get an account
+      description: Roles `admin`, `access_manager`, `auditor`.
+      responses:
+        '200':
+          description: The account.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityUser'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+    put:
+      operationId: identityUpdateUser
+      tags: [Identity & Access]
+      summary: Update an account
+      description: |
+        Partial update: only the fields present are changed. `409` when changing your own role/status/scope (privilege-escalation guard),
+        changing role/scope of an LDAP or SSO account (it comes from group mappings), removing/disabling the last active admin, the last
+        access_manager while SoD is enforced, or the last local break-glass account while SSO is enabled, or on an enforced SoD conflict.
+        Role changes are audited separately. Roles: `access_manager`, or `admin` when SoD is not enforced.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IdentityUserInput'
+            example: {role: dba, permissions: [reports:export], disabled: false}
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/IdentityUser'
+                  warnings:
+                    type: array
+                    nullable: true
+                    items:
+                      type: string
+                  warnings_en:
+                    type: array
+                    nullable: true
+                    items:
+                      type: string
+                    description: English texts of `warnings`, in the same order.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+    delete:
+      operationId: identityDeleteUser
+      tags: [Identity & Access]
+      summary: Delete an account
+      description: Deletes the account and its sessions. `409` for your own account or the last privileged / break-glass account (see update). Roles as for update.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Deleted.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+  /api/v1/assurance/users/{id}/reset-password:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Account id.
+        schema:
+          type: string
+    post:
+      operationId: identityResetUserPassword
+      tags: [Identity & Access]
+      summary: Reset another account's password
+      description: |
+        Sets the given password (checked against the policy) or generates a temporary one (returned once). The account must change it at next
+        sign-in and all its sessions are revoked. Not for your own account (`409`). Roles: `access_manager`, or `admin` when SoD is not enforced.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                password:
+                  type: string
+                  format: password
+                  description: Optional; empty generates a temporary password.
+      responses:
+        '200':
+          description: Reset.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: reset
+                  must_change_password:
+                    type: boolean
+                    example: true
+                  temporary_password:
+                    type: string
+                    description: Present only when generated.
+        '400':
+          description: Password policy violation or the account cannot have a local password.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/Error'
+                  - $ref: '#/components/schemas/IdentityPolicyViolation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+  /api/v1/assurance/users/{id}/unlock:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Account id.
+        schema:
+          type: string
+    post:
+      operationId: identityUnlockUser
+      tags: [Identity & Access]
+      summary: Unlock an account
+      description: 'Clears the failed-attempt lockout. Roles: `access_manager`, or `admin` when SoD is not enforced.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Unlocked.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: unlocked
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+  /api/v1/assurance/users/{id}/reset-mfa:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Account id.
+        schema:
+          type: string
+    post:
+      operationId: identityResetUserMFA
+      tags: [Identity & Access]
+      summary: Reset another account's MFA
+      description: |
+        Removes the account's TOTP secret and recovery codes (lost device). If it was enrolled, all its sessions are revoked; if the policy
+        requires MFA the user enrols again at next sign-in. Not for your own account and not for SSO accounts (`409`).
+        Roles: `access_manager`, or `admin` when SoD is not enforced.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Reset.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: reset
+                  was_enrolled:
+                    type: boolean
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+  /api/v1/assurance/sessions:
+    get:
+      operationId: identityListSessions
+      tags: [Identity & Access]
+      summary: List active sessions
+      description: >-
+        Active sessions, most recent activity first. A session past the idle timeout or the maximum session age is not listed
+        (it is ended on its next request and by a background sweep that records `session_idle_timeout` / `session_max_age`). The
+        caller's own session carries `current: true`. Roles `admin`, `access_manager`, `auditor`.
+      responses:
+        '200':
+          description: Sessions.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sessions:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/IdentitySession'
+                  idle_timeout_minutes:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+  /api/v1/assurance/sessions/{id}:
+    delete:
+      operationId: identityRevokeSession
+      tags: [Identity & Access]
+      summary: End a session
+      description: 'Revokes the session immediately. Roles: `access_manager`, or `admin` when SoD is not enforced.'
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Session id from the session list (not the token).
+          schema:
+            type: string
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Revoked.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: revoked
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+  /api/v1/assurance/identity/overview:
+    get:
+      operationId: identityOverview
+      tags: [Identity & Access]
+      summary: Identity overview
+      description: Account totals, password-policy compliance checks, MFA / LDAP / SoD summaries and findings. Roles `admin`, `access_manager`, `auditor`.
+      responses:
+        '200':
+          description: Overview.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityOverview'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+  /api/v1/assurance/identity/access:
+    get:
+      operationId: identityAccessSummary
+      tags: [Identity & Access]
+      summary: Sign-in activity summary
+      description: Per-user successful / failed sign-ins and recent failures from the self-audit chain. Roles `admin`, `access_manager`, `auditor`.
+      parameters:
+        - name: days
+          in: query
+          required: false
+          description: Window in days; values outside 1–365 fall back to 30.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 365
+            default: 30
+      responses:
+        '200':
+          description: Summary.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityAccessSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+  /api/v1/assurance/identity/password-policy:
+    get:
+      operationId: identityGetPasswordPolicy
+      tags: [Identity & Access]
+      summary: Get password policy
+      description: The policy, whether it was explicitly configured, its compliance checks (PCI DSS / ISO mapping) and the defaults. Roles `admin`, `access_manager`, `auditor`.
+      responses:
+        '200':
+          description: Policy.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  policy:
+                    $ref: '#/components/schemas/AuthPasswordPolicy'
+                  version:
+                    type: string
+                    description: Content version of the policy; send it back with a change to detect concurrent edits.
+                  configured:
+                    type: boolean
+                  checks:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/IdentityPolicyCheck'
+                  defaults:
+                    $ref: '#/components/schemas/AuthPasswordPolicy'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+    put:
+      operationId: identityPutPasswordPolicy
+      tags: [Identity & Access]
+      summary: Change password policy
+      description: >-
+        Changes only the fields present in the body (missing fields keep their stored value), after range checks (see
+        `AuthPasswordPolicy`). `version` (or an `If-Match` header) is the version the client read: when the policy changed since,
+        nothing is written and 409 returns the current policy and version. Role `admin` only. The change (field diff) is audited.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - name: If-Match
+          in: header
+          required: false
+          description: Policy version the client read (alternative to the `version` body field).
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Any subset of the `AuthPasswordPolicy` fields, plus an optional `version`. Unknown fields are rejected.
+              properties:
+                version:
+                  type: string
+                min_length:
+                  type: integer
+                min_classes:
+                  type: integer
+                history_count:
+                  type: integer
+                max_age_days:
+                  type: integer
+                min_age_hours:
+                  type: integer
+                lockout_threshold:
+                  type: integer
+                lockout_minutes:
+                  type: integer
+                idle_timeout_minutes:
+                  type: integer
+                session_max_hours:
+                  type: integer
+                deny_username:
+                  type: boolean
+                deny_common:
+                  type: boolean
+                enforce_on_login:
+                  type: boolean
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  policy:
+                    $ref: '#/components/schemas/AuthPasswordPolicy'
+                  version:
+                    type: string
+                  checks:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/IdentityPolicyCheck'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: The policy changed since the client read it (stale `version`); nothing was written.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                    example: policy_version_conflict
+                  policy:
+                    $ref: '#/components/schemas/AuthPasswordPolicy'
+                  version:
+                    type: string
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+  /api/v1/assurance/identity/ldap:
+    get:
+      operationId: identityGetLDAP
+      tags: [Identity & Access]
+      summary: Get LDAP settings
+      description: LDAP / Active Directory settings without the bind password (`bind_password_set` tells whether one is stored), status and defaults. Roles `admin`, `access_manager`, `auditor`.
+      responses:
+        '200':
+          description: Settings.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityLDAPView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+    put:
+      operationId: identityPutLDAP
+      tags: [Identity & Access]
+      summary: Save LDAP settings
+      description: |
+        Saves the settings; an empty `bind_password` keeps the stored one only for the same server, `bind_dn` and TLS trust (else `400`:
+        enter the password again). Enabling requires a valid configuration, at least one active local
+        break-glass account (`admin` / `access_manager`, else `409`) and a successful live connection test (else `400` with the `test` result).
+        While LDAP is enabled only break-glass roles may sign in with a local password. Roles `admin` and `access_manager`.
+        While segregation of duties is enforced, an `admin` gets `403` (bilingual `error` / `error_en`, audited as `ldap_config_rejected`)
+        when the mapping change would make any combination of the mapped groups resolve to `admin` or `access_manager` (or to the same
+        privileged role with other permissions) where it did not before, or changes the directory identity (server, `bind_dn`, TLS trust,
+        `base_dn`, user/group resolution fields); an `access_manager` must make those changes (SEC-02 #16). Roles resolve in mapping order
+        (first match unless the matched roles conflict), so the old and new mappings are compared by effective resolution: a new
+        privileged mapping, a reorder, or removing/editing a mapping placed before a privileged one is caught; keeping approved
+        privileged mappings, removing one that only lowers roles, and non-privileged changes after them stay allowed. If the mappings
+        name more than 16 distinct groups any mapping change by an `admin` is refused (it cannot be checked exactly).
+        A body that is not a JSON object or carries none of the settings' fields (`{}`) is refused with `400` and never overwrites the stored settings.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IdentityLDAPConfig'
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityLDAPView'
+        '400':
+          description: |
+            Validation error, a body that is not a JSON object or carries none of the settings' fields (the stored settings stay unchanged; bilingual
+            `error` / `error_en`), or the connection test failed (`test` holds the steps).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  test:
+                    $ref: '#/components/schemas/IdentityLDAPTestResult'
+                additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+  /api/v1/assurance/identity/ldap/test:
+    post:
+      operationId: identityTestLDAP
+      tags: [Identity & Access]
+      summary: Test LDAP connection
+      description: |
+        Connects, binds with the service account and searches the base DN. With a body whose `url` is set, tests that draft (an empty
+        `bind_password` uses the stored one only for the same server, `bind_dn` and TLS trust; else `400`); otherwise tests the saved
+        settings. Records the last test. Roles `admin` and `access_manager`.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IdentityLDAPConfig'
+      responses:
+        '200':
+          description: Test result (also when the test failed; see `ok`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityLDAPTestResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+  /api/v1/assurance/identity/ldap/test-login:
+    post:
+      operationId: identityTestLDAPLogin
+      tags: [Identity & Access]
+      summary: Test an LDAP user sign-in
+      description: Runs the full directory authentication and role mapping for a user without creating an account or session. Role `admin` only.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username:
+                  type: string
+                password:
+                  type: string
+                  format: password
+                config:
+                  allOf:
+                    - $ref: '#/components/schemas/IdentityLDAPConfig'
+                  description: Optional draft settings (used when `config.url` is set; an empty `bind_password` uses the stored one only for the same server, `bind_dn` and TLS trust, else `400`).
+      responses:
+        '200':
+          description: Result (see `ok`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityLDAPLoginTest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+  /api/v1/assurance/identity/sso:
+    get:
+      operationId: identityGetSSO
+      tags: [Identity & Access]
+      summary: Get SSO (OIDC) settings
+      description: SSO settings without the client secret (`client_secret_set`), the redirect URI to register at the provider, status and defaults. Roles `admin`, `access_manager`, `auditor`.
+      responses:
+        '200':
+          description: Settings.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentitySSOView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+    put:
+      operationId: identityPutSSO
+      tags: [Identity & Access]
+      summary: Save SSO (OIDC) settings
+      description: |
+        Saves the settings. An empty `client_secret` keeps the stored secret only if `issuer` and `client_id` are unchanged;
+        `clear_client_secret: true` removes it (public client, PKCE only). Enabling requires validation, at least one active local break-glass
+        account (`409`) and a successful connection test (`400` with `test`). Turning SSO off revokes all SSO sessions. Errors carry `error`
+        (Turkish) and `error_en`. Roles `admin` and `access_manager`. While segregation of duties is enforced, an `admin` gets `403`
+        (audited as `sso_config_rejected`) when the mapping change would make any combination of the mapped groups resolve to `admin` or
+        `access_manager` where it did not before (same effective-resolution check as the LDAP endpoint, so reordering or removing a mapping
+        placed before a privileged one is caught), or changes the provider identity (`issuer`, `client_id`, `ca_cert_pem`,
+        `allow_insecure_http`, `groups_claim`, `username_claim`); an `access_manager` must make those changes (SEC-02 #16).
+        A body that is not a JSON object or carries none of the settings' fields (`{}`) is refused with `400` and never overwrites the stored settings.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IdentitySSOInput'
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentitySSOView'
+        '400':
+          $ref: '#/components/responses/IdentitySSOError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/IdentitySSOError'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+  /api/v1/assurance/identity/sso/test:
+    post:
+      operationId: identityTestSSO
+      tags: [Identity & Access]
+      summary: Test SSO provider connection
+      description: |
+        Runs discovery, JWKS and client checks against the provider (1-minute timeout). With a body whose `issuer` is set, tests that draft;
+        otherwise the saved settings. Records the last test. Roles `admin` and `access_manager`.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IdentitySSOInput'
+      responses:
+        '200':
+          description: Test result (see `ok`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentitySSOTestResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+  /api/v1/assurance/identity/sso/probe:
+    get:
+      operationId: identityGetSSOProbe
+      tags: [Identity & Access]
+      summary: Get an SSO test sign-in result
+      description: |
+        Result of a test sign-in started with `GET /api/v1/auth/oidc/authorize?probe=1`: resolved identity, groups, claims and role mapping.
+        Readable only by the administrator who started it, until the flow expires. Role `admin` only.
+      parameters:
+        - name: id
+          in: query
+          required: true
+          description: Probe flow id (from the `probe` query parameter of the redirect).
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Probe result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentitySSOProbeResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+  /api/v1/assurance/identity/sod:
+    get:
+      operationId: identityGetSoD
+      tags: [Identity & Access]
+      summary: Segregation-of-duties report
+      description: SoD verdict, policy, checks, role groups, person conflicts, the role/permission matrix, 90-day action counts, denied attempts and change log. Roles `admin`, `access_manager`, `auditor`.
+      responses:
+        '200':
+          description: Report.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentitySoDReport'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+  /api/v1/assurance/identity/sod-policy:
+    put:
+      operationId: identityPutSoDPolicy
+      tags: [Identity & Access]
+      summary: Change segregation-of-duties policy
+      description: |
+        Turns enforcement on/off and optionally replaces the conflicting role pairs. Enforcing requires at least one active `access_manager` and
+        one active `admin` and no existing person conflicts (`409`). Roles: `access_manager`; `admin` only while SoD is not enforced.
+        Returns the refreshed SoD report. A body that is not a JSON object or lacks `enforce` is refused with `400` and never changes the policy.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enforce]
+              properties:
+                enforce:
+                  type: boolean
+                conflicts:
+                  type: array
+                  description: Optional; pairs of two different valid roles. Omitted or empty keeps the current pairs.
+                  items:
+                    type: array
+                    minItems: 2
+                    maxItems: 2
+                    items:
+                      type: string
+                      enum: [admin, analyst, dba, auditor, access_manager]
+            example: {enforce: true, conflicts: [[admin, access_manager], [admin, auditor]]}
+      responses:
+        '200':
+          description: Saved; the SoD report.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentitySoDReport'
+        '400':
+          $ref: '#/components/responses/SettingsBodyRejected'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+  /api/v1/assurance/identity/mfa-policy:
+    get:
+      operationId: identityGetMFAPolicy
+      tags: [Identity & Access]
+      summary: Get MFA policy and coverage
+      description: MFA policy, enrolment coverage (eligible, enrolled, privileged, SSO-exempt), accounts still without MFA (max 100) and whether the caller is enrolled. Roles `admin`, `access_manager`, `auditor`.
+      responses:
+        '200':
+          description: Policy view.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityMFAPolicyView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+    put:
+      operationId: identityPutMFAPolicy
+      tags: [Identity & Access]
+      summary: Change MFA policy
+      description: |
+        Partial update of `enabled` and `required` (`none`, `admins`, `all`). A policy that would lock out the calling administrator (no MFA on
+        their own account) is refused with `409`. Role `admin` only.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled:
+                  type: boolean
+                required:
+                  type: string
+                  enum: [none, admins, all]
+            example: {enabled: true, required: admins}
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityMFAPolicyView'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+  /api/v1/assurance/identity/guardium:
+    get:
+      operationId: identityGuardiumEvidence
+      tags: [Identity & Access]
+      summary: Guardium account and role evidence
+      description: |
+        Guardium-side identity evidence (accounts, account managers, sign-ins, LDAP configuration, findings) from the Guardium user activity
+        audit and login reports collected into ClickHouse. `available: false` when no such data exists. Cached. Requires `enterprise_auth`;
+        roles `admin`, `access_manager`, `auditor`.
+      responses:
+        '200':
+          description: Evidence.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  available:
+                    type: boolean
+                  accounts:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                  account_managers:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                  logins:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                  ldap:
+                    type: object
+                    additionalProperties: true
+                  findings:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/IdentityFinding'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+
+  /api/v1/license:
+    get:
+      operationId: licenseGetStatus
+      tags: [License]
+      summary: License status
+      description: Current license (or Community edition) status, entitlements, monitored-database usage and metering state. Any role except `access_manager`. Requires `offline_license`.
+      responses:
+        '200':
+          description: Status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LicenseStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/LicensePlainError'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+    post:
+      operationId: licenseUpload
+      tags: [License]
+      summary: Upload and activate a license
+      description: |
+        Verifies the signed license token (trusted key, validity window, deployment/node binding) and activates it. Send either JSON
+        `{"token": "..."}` or `multipart/form-data` with the file in the `license` field (max 10 MB). Role `admin` only.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token:
+                  type: string
+                  description: Signed license token.
+          multipart/form-data:
+            schema:
+              type: object
+              required: [license]
+              properties:
+                license:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: >-
+            Activated; the new status. A limit below the current number of monitored databases is accepted, not rejected: the status
+            then carries `over_entitlement` and `message_code: over_entitlement`, and the audit entry records the activation below
+            current usage.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LicenseStatus'
+        '400':
+          $ref: '#/components/responses/LicensePlainError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          description: '`license_activation_failed` — the token was rejected (signature, expiry, binding …).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+  /api/v1/license/audit:
+    get:
+      operationId: licenseGetAudit
+      tags: [License]
+      summary: License audit log
+      description: The 50 most recent license events (upload, activate, expire, reject). Any role except `access_manager`. Requires `offline_license`.
+      responses:
+        '200':
+          description: Entries, newest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LicenseAuditEntry'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '405':
+          $ref: '#/components/responses/LicensePlainError'
+        '500':
+          $ref: '#/components/responses/LicensePlainError'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+  /api/v1/license/marketplace:
+    post:
+      operationId: licenseActivateMarketplace
+      tags: [License]
+      summary: Activate a cloud marketplace subscription
+      description: Links and activates an AWS / Azure / GCP marketplace subscription. Role `admin` only. Requires `offline_license`.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider, subscription_id, plan_id]
+              properties:
+                provider:
+                  type: string
+                  description: Marketplace provider (normalised, e.g. `aws`, `azure`, `gcp`).
+                subscription_id:
+                  type: string
+                plan_id:
+                  type: string
+      responses:
+        '200':
+          description: >-
+            Activated; the new status. A limit below the current number of monitored databases is accepted, not rejected: the status
+            then carries `over_entitlement` and `message_code: over_entitlement`, and the audit entry records the activation below
+            current usage.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LicenseStatus'
+        '400':
+          $ref: '#/components/responses/LicensePlainError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '405':
+          $ref: '#/components/responses/LicensePlainError'
+        '422':
+          description: '`marketplace_activation_failed`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+  /api/v1/license/marketplace/refresh:
+    post:
+      operationId: licenseRefreshMarketplace
+      tags: [License]
+      summary: Re-check the cloud marketplace entitlement now
+      description: >-
+        Runs the AWS Marketplace entitlement check (AWS License Manager: list the received license, check out the monitored-database count)
+        immediately instead of waiting for the hourly run, and returns the license status. The check result is in `marketplace`; a failed
+        check still answers 200 because it never stops log ingestion. Only on installs launched from a marketplace listing. Role `admin`
+        only. Requires `offline_license`.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: The license status after the check.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LicenseStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: '`marketplace_not_configured` — not a marketplace install.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+        '405':
+          $ref: '#/components/responses/LicensePlainError'
+        '500':
+          $ref: '#/components/responses/LicensePlainError'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+  /api/v1/license/metering:
+    get:
+      operationId: licenseGetMetering
+      tags: [License]
+      summary: Marketplace metering status
+      description: Provider, offer, subscription, current monitored databases and undelivered metering records. Any role except `access_manager`. Requires `offline_license`.
+      responses:
+        '200':
+          description: Metering status.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  provider:
+                    type: string
+                  offer_type:
+                    type: string
+                  subscription_id:
+                    type: string
+                  plan_id:
+                    type: string
+                  current_monitored_databases:
+                    type: integer
+                  undelivered_metering_records:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '405':
+          $ref: '#/components/responses/LicensePlainError'
+        '500':
+          $ref: '#/components/responses/LicensePlainError'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+  /api/v1/license/metering/flush:
+    post:
+      operationId: licenseFlushMetering
+      tags: [License]
+      summary: Deliver queued metering records now
+      description: Triggers immediate delivery of the metering outbox to the marketplace provider. Role `admin` only. Requires `offline_license`.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Delivered.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  delivered:
+                    type: integer
+                  status:
+                    type: string
+                    example: synced
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '405':
+          $ref: '#/components/responses/LicensePlainError'
+        '502':
+          description: '`metering_flush_partial_failure` — some records could not be delivered.'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  message:
+                    type: string
+                  delivered:
+                    type: integer
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+
+  /api/v1/system/build:
+    get:
+      tags: [System]
+      operationId: systemBuild
+      summary: Which build this is (official or source) and whether the switch is offered
+      description: |
+        `type` is `official` (stamped by the release build) or `source` (default). It is a label for the licence screen and the updater policy,
+        not a trust boundary. `switch.available` is true for a source build with an update service; otherwise `switch.reason` is
+        `official_build` or `no_updater`. Any signed-in role.
+      responses:
+        '200':
+          description: Build information.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                    enum: [official, source]
+                  version:
+                    type: string
+                  official:
+                    type: boolean
+                  switch:
+                    type: object
+                    properties:
+                      available:
+                        type: boolean
+                      reason:
+                        type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/system/capabilities:
+    get:
+      operationId: systemGetCapabilities
+      tags: [System]
+      summary: Edition, capabilities and integration state
+      description: |
+        Licensed/enabled capabilities and modules plus which ingest integrations are configured (Guardium live/archive, Filebeat, Event Hub,
+        Kinesis). Cached for 30 seconds. Any role except `access_manager`.
+
+        Clients that ignore unknown capability IDs send `forward_compatible=1` and receive every capability. Without it the response is
+        limited to the frozen set older consoles validate strictly (capabilities added later are omitted), so a console that is one release
+        behind the control-plane during a patch keeps working.
+      parameters:
+        - name: forward_compatible
+          in: query
+          required: false
+          description: '`1` when the client ignores capability IDs it does not know; any other value or absence returns the frozen legacy set.'
+          schema:
+            type: string
+            enum: ['1']
+      responses:
+        '200':
+          description: Capabilities.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemCapabilities'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          description: Module state temporarily unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/system/time-zone:
+    get:
+      operationId: systemGetTimeZone
+      tags: [System]
+      summary: Display time zone
+      description: The time zone used to display timestamps in reports and the UI. Until an administrator saves one, the installation's time zone (the `TZ` chosen by the installer) is used. Any role.
+      responses:
+        '200':
+          description: Time zone.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemTimeZone'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          description: Settings database unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      operationId: systemSetTimeZone
+      tags: [System]
+      summary: Change display time zone
+      description: Stores the display time zone (shared by control plane and worker) and applies it immediately. Role `admin` only (product configuration; analyst, dba and auditor get 403).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SystemTimeZone'
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemTimeZone'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          description: Settings database unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/docs/openapi.json:
+    get:
+      operationId: systemGetOpenAPI
+      tags: [System]
+      summary: This API document
+      description: The merged OpenAPI 3 document (JSON) of the control plane API. Any role except `access_manager`.
+      responses:
+        '200':
+          description: OpenAPI document.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          description: The document could not be built (plain text).
+          content:
+            text/plain:
+              schema:
+                type: string
+  /api/v1/assets:
+    get:
+      operationId: systemListAssets
+      tags: [System]
+      summary: List or get monitored assets
+      description: |
+        Monitored database asset inventory (PostgreSQL metadata). With `id` returns one asset; otherwise a filtered list. Any role except
+        `access_manager`. Errors use `{"error": "..."}`.
+      parameters:
+        - name: id
+          in: query
+          required: false
+          description: Return only this asset.
+          schema:
+            type: string
+        - name: source_type
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [kinesis, eventhub, filebeat, guardium_snmp, guardium_restore]
+        - name: source_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: engine
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: environment
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [active, degraded, inactive]
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        '200':
+          description: One asset (with `id`) or a list.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/SystemAsset'
+                  - type: object
+                    properties:
+                      total:
+                        type: integer
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/SystemAsset'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/SystemAssetError'
+        '500':
+          $ref: '#/components/responses/SystemAssetError'
+    post:
+      operationId: systemUpsertAsset
+      tags: [System]
+      summary: Register or update an asset
+      description: |
+        Registers an asset (`201`); if `id` is given and exists, updates it (`200`). `name`, `engine` and `host` are required and `source_type`
+        must be a known source. Role `admin` only (the monitored-database inventory is product configuration; analyst, dba and auditor get 403; `access_manager` has no access).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SystemAsset'
+            example: {name: ORCL_PROD, source_type: guardium_restore, engine: oracle, host: 10.0.0.12, port: 1521, environment: production}
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: updated
+                  asset:
+                    $ref: '#/components/schemas/SystemAsset'
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: created
+                  asset:
+                    $ref: '#/components/schemas/SystemAsset'
+        '400':
+          $ref: '#/components/responses/SystemAssetError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/SystemAssetError'
+        '500':
+          $ref: '#/components/responses/SystemAssetError'
+    delete:
+      operationId: systemDeleteAsset
+      tags: [System]
+      summary: Delete an asset
+      description: 'Deletes the asset given by the `id` query parameter or `{"id": "..."}` body. Role `admin` only (product configuration; analyst, dba and auditor get 403).'
+      parameters:
+        - name: id
+          in: query
+          required: false
+          description: Asset id (alternatively in the JSON body).
+          schema:
+            type: string
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id:
+                  type: string
+      responses:
+        '200':
+          description: Deleted.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: deleted
+                  id:
+                    type: string
+        '400':
+          $ref: '#/components/responses/SystemAssetError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/SystemAssetError'
+        '500':
+          $ref: '#/components/responses/SystemAssetError'
+  /api/v1/admin/metadata/reload:
+    post:
+      operationId: systemReloadMetadataCredentials
+      tags: [System]
+      summary: Reload PostgreSQL metadata credentials
+      description: |
+        Re-reads the PostgreSQL credentials and rebuilds the connection pool (the same action as sending SIGHUP to the control-plane process).
+        Role `admin` only.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Reloaded.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+                  message:
+                    type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '405':
+          description: Only POST is accepted (plain text).
+          content:
+            text/plain:
+              schema:
+                type: string
+        '500':
+          description: Reload failed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: error
+                  error:
+                    type: string
+        '503':
+          description: PostgreSQL metadata repository not configured (plain text).
+          content:
+            text/plain:
+              schema:
+                type: string
+  /api/v1/admin/guardium/live-reconcile:
+    get:
+      operationId: systemListLiveReconcileRuns
+      tags: [System]
+      summary: Guardium live/archive reconcile runs
+      description: |
+        The last 50 reconcile runs that merge live (SNMP/LEEF) Guardium rows with the rows restored from the next-day archive, plus the days
+        whose dashboard summaries still await repair. Role `admin` only. Requires `ingest_guardium_live`.
+      responses:
+        '200':
+          description: Runs.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  runs:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SystemReconcileResult'
+                  summary_repair_pending_days:
+                    type: array
+                    items:
+                      type: string
+                      format: date
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+    post:
+      operationId: systemRunLiveReconcile
+      tags: [System]
+      summary: Run a Guardium live/archive reconcile
+      description: |
+        Runs a reconcile for a UTC window (`from`/`to`, at most 31 days) or a single archive file (`source_file`). Dry run by default — only
+        counts are produced and nothing is deleted; pass `dry_run: false` to delete matched live duplicates (rows already finalised in the
+        locked cold tier and rows carrying violation information are kept). Role `admin` only. Requires `ingest_guardium_live`.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                from:
+                  type: string
+                  description: UTC start (RFC 3339, `YYYY-MM-DD HH:MM:SS` or `YYYY-MM-DD`). Required with `to` unless `source_file` is given.
+                  example: '2026-10-20'
+                to:
+                  type: string
+                  description: UTC end, same formats.
+                  example: '2026-10-21'
+                device:
+                  type: string
+                  description: Restrict to one Guardium device.
+                source_file:
+                  type: string
+                  description: Restrict to one restored archive file.
+                dry_run:
+                  type: boolean
+                  default: true
+      responses:
+        '200':
+          description: Run result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemReconcileResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          description: The run failed; the partial result carries `error`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemReconcileResult'
+        '501':
+          $ref: '#/components/responses/IdentityCapabilityDisabled'
+
+components:
+  responses:
+    AuthBadRequest:
+      description: '`bad_request` — invalid JSON payload.'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuthError'
+    AuthMethodNotAllowed:
+      description: '`method_not_allowed`.'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuthError'
+    AuthLocked:
+      description: '`account_locked` — too many failed attempts; the `Retry-After` header gives the seconds until unlock.'
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuthError'
+    MFAError:
+      description: |
+        MFA operation error (`AuthError` body). Codes: `400` `invalid_password`, `mfa_invalid_code`, `mfa_code_required`,
+        `mfa_enrollment_invalid`, `bad_request`; `403` `mfa_not_applicable` (SSO account), `mfa_disabled`, `account_disabled`;
+        `404` `not_found`; `409` `mfa_not_enrolled`, `mfa_required_for_account`; `503` `directory_unavailable`, `mfa_unavailable`,
+        `mfa_key_not_configured`; `500` `internal_error`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuthError'
+    IdentityCapabilityDisabled:
+      description: The capability guarding this endpoint is not enabled in this deployment (`capability_disabled`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/IdentityCapabilityError'
+    IdentityUnavailable:
+      description: Identity management is not ready (no identity store).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    IdentitySSOError:
+      description: SSO settings error with a Turkish `error` and English `error_en`; a failed connection test also returns `test`. A body that is not a JSON object or has none of the settings' fields is refused the same way (stored settings unchanged).
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              status:
+                type: string
+                example: failed
+              error:
+                type: string
+              error_en:
+                type: string
+              test:
+                $ref: '#/components/schemas/IdentitySSOTestResult'
+    ActionLinkRateLimited:
+      description: Too many requests from this IP.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              state:
+                type: string
+                example: rate_limited
+              message:
+                type: string
+              message_en:
+                type: string
+                description: English text of `message` (absent when there is no separate English text).
+    LicensePlainError:
+      description: Plain-text error (invalid input, method not allowed, or internal error).
+      content:
+        text/plain:
+          schema:
+            type: string
+    SystemAssetError:
+      description: Asset error.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+  schemas:
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [ok, unhealthy, ready, unready]
+        service:
+          type: string
+          example: qubesight_control_plane
+        version:
+          type: string
+          description: Build version (`/healthz` only).
+        error:
+          type: string
+    ReadyzStatus:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [ready, not_ready]
+        service:
+          type: string
+        checks:
+          type: object
+          description: 'Per-dependency result; `ok` or a reason (`unconfigured`, `unreachable`, `in-memory fallback: …`, `status: <code>`, `request error`).'
+          properties:
+            metadata:
+              type: string
+            clickhouse:
+              type: string
+            worker:
+              type: string
+    AuthError:
+      type: object
+      properties:
+        error:
+          type: string
+          description: Machine-readable code.
+          example: invalid_credentials
+        message:
+          type: string
+    AuthLoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+          format: password
+    AuthUser:
+      type: object
+      properties:
+        id:
+          type: string
+        username:
+          type: string
+        role:
+          type: string
+          enum: [admin, analyst, dba, auditor, access_manager]
+        permissions:
+          type: array
+          items:
+            type: string
+          description: Extra permissions, e.g. `restore:trigger`, `reports:export`.
+        groups:
+          type: array
+          items:
+            type: string
+        display_name:
+          type: string
+        auth_method:
+          type: string
+          enum: [local, ldap, oidc]
+    AuthLoginResponse:
+      type: object
+      properties:
+        token:
+          type: string
+          description: 'Session token (usable as `Authorization: Bearer`).'
+        csrf_token:
+          type: string
+          description: Value to send in `X-CSRF-Token` for cookie-authenticated mutations.
+        expires_at:
+          type: string
+          format: date-time
+        user:
+          $ref: '#/components/schemas/AuthUser'
+        must_change_password:
+          type: boolean
+        idle_timeout_minutes:
+          type: integer
+        password_expires_at:
+          type: string
+          format: date-time
+        mfa_method:
+          type: string
+          enum: [totp, recovery]
+          description: Set when signed in through the second step.
+        recovery_codes_remaining:
+          type: integer
+          description: Set when a recovery code was used.
+        mfa_enrollment_required:
+          type: boolean
+          description: The policy requires MFA and the account has none; only the MFA enrolment endpoints are usable until enrolled.
+    AuthMFARequired:
+      type: object
+      properties:
+        error:
+          type: string
+          example: mfa_required
+        message:
+          type: string
+        mfa_token:
+          type: string
+          description: One-time token for `POST /api/v1/auth/mfa/verify`.
+        expires_in:
+          type: integer
+          description: Seconds until the token expires.
+        methods:
+          type: array
+          items:
+            type: string
+            enum: [totp, recovery]
+    AuthMe:
+      allOf:
+        - $ref: '#/components/schemas/AuthUser'
+        - type: object
+          properties:
+            must_change_password:
+              type: boolean
+            idle_timeout_minutes:
+              type: integer
+            mfa_enrollment_required:
+              type: boolean
+            email:
+              type: string
+              description: The account's own e-mail address, when set (used e.g. for "send me a test" of a report delivery).
+    AuthPasswordPolicy:
+      type: object
+      properties:
+        min_length:
+          type: integer
+          minimum: 8
+          maximum: 128
+          example: 12
+        min_classes:
+          type: integer
+          minimum: 1
+          maximum: 4
+          description: Minimum number of character classes (upper, lower, digit, symbol).
+          example: 3
+        history_count:
+          type: integer
+          minimum: 0
+          maximum: 24
+          example: 4
+        max_age_days:
+          type: integer
+          minimum: 0
+          maximum: 730
+          description: 0 = never expires.
+          example: 90
+        min_age_hours:
+          type: integer
+          minimum: 0
+          maximum: 720
+        lockout_threshold:
+          type: integer
+          description: 0 = off, otherwise 3–50 failed attempts.
+          example: 10
+        lockout_minutes:
+          type: integer
+          minimum: 1
+          maximum: 1440
+          example: 30
+        idle_timeout_minutes:
+          type: integer
+          description: 0 = no idle timeout.
+          example: 15
+        session_max_hours:
+          type: integer
+          description: 0 = unlimited.
+          example: 12
+        deny_username:
+          type: boolean
+        deny_common:
+          type: boolean
+        enforce_on_login:
+          type: boolean
+          description: Force a password change at sign-in when the password does not meet the policy or has expired.
+    AuthPasswordPolicyViolation:
+      type: object
+      properties:
+        error:
+          type: string
+          example: password_policy
+        message:
+          type: string
+        violations:
+          type: array
+          items:
+            type: string
+    MFAPasswordCode:
+      type: object
+      required: [password]
+      properties:
+        password:
+          type: string
+          format: password
+        code:
+          type: string
+          description: Current TOTP or recovery code (required when MFA is already enrolled).
+    MFAStatus:
+      type: object
+      properties:
+        policy_enabled:
+          type: boolean
+        required_level:
+          type: string
+          enum: [none, admins, all]
+        required_for_you:
+          type: boolean
+        enrollment_required:
+          type: boolean
+        exempt:
+          type: boolean
+          description: SSO account (second factor is handled by the identity provider).
+        exempt_reason:
+          type: string
+          example: sso
+        enrolled:
+          type: boolean
+        enrolled_at:
+          type: string
+          format: date-time
+        recovery_codes_remaining:
+          type: integer
+        methods:
+          type: array
+          items:
+            type: string
+    MFAEnrollStart:
+      type: object
+      properties:
+        secret:
+          type: string
+          description: Base32 TOTP secret.
+        otpauth_uri:
+          type: string
+          description: '`otpauth://totp/...` URI for a QR code.'
+        enroll_token:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+        replacing:
+          type: boolean
+        issuer:
+          type: string
+        account:
+          type: string
+    SSOPublicStatus:
+      type: object
+      properties:
+        supported:
+          type: boolean
+        enabled:
+          type: boolean
+        configured:
+          type: boolean
+        provider_name:
+          type: string
+          description: Button label; only when enabled.
+    ActionLinkPreview:
+      type: object
+      properties:
+        state:
+          type: string
+          enum: [ok, invalid, expired, used, revoked, decided, disabled, review_required, login_required, error]
+        message:
+          type: string
+        message_en:
+          type: string
+          description: English text of `message` (absent when there is no separate English text).
+        action:
+          type: string
+          description: Action the link performs (ignore / dismiss).
+        expires_at:
+          type: string
+          format: date-time
+        require_login:
+          type: boolean
+        default_ttl_days:
+          type: integer
+      additionalProperties: true
+    ActionLinkConfirmRequest:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+        mode:
+          type: string
+          description: Ignore mode offered by the preview.
+        ttl_days:
+          type: integer
+          description: One of the offered TTL choices.
+        note:
+          type: string
+    ActionLinkConfirmResult:
+      type: object
+      properties:
+        state:
+          type: string
+          enum: [done, invalid, expired, used, revoked, decided, disabled, review_required, login_required, error]
+        status:
+          type: string
+        code:
+          type: string
+        message:
+          type: string
+        message_en:
+          type: string
+          description: English text of `message` (absent when there is no separate English text).
+        transient:
+          type: boolean
+      additionalProperties: true
+    IdentityUser:
+      type: object
+      properties:
+        id:
+          type: string
+        username:
+          type: string
+        display_name:
+          type: string
+        email:
+          type: string
+        person_ref:
+          type: string
+          description: Identifier linking accounts of the same person (used for SoD conflicts).
+        role:
+          type: string
+          enum: [admin, analyst, dba, auditor, access_manager]
+        auth_source:
+          type: string
+          enum: [local, ldap, oidc]
+        status:
+          type: string
+          enum: [active, disabled, locked]
+        disabled:
+          type: boolean
+        locked:
+          type: boolean
+        locked_until:
+          type: string
+          format: date-time
+          nullable: true
+        failed_attempts:
+          type: integer
+        must_change_password:
+          type: boolean
+        password_changed_at:
+          type: string
+          format: date-time
+          nullable: true
+        password_age_days:
+          type: integer
+          nullable: true
+        password_expires_at:
+          type: string
+          format: date-time
+          nullable: true
+        password_policy_ok:
+          type: boolean
+          nullable: true
+        last_login_at:
+          type: string
+          format: date-time
+          nullable: true
+        last_login_ip:
+          type: string
+        mfa_enabled:
+          type: boolean
+        mfa_exempt:
+          type: boolean
+        mfa_required:
+          type: boolean
+        permissions:
+          type: array
+          items:
+            type: string
+        created_at:
+          type: string
+          format: date-time
+        created_by:
+          type: string
+        local_login_blocked:
+          type: boolean
+          description: LDAP is enabled and this local account's role may not sign in locally.
+      additionalProperties: true
+    IdentityUserInput:
+      type: object
+      description: Fields that are omitted (or null) are left unchanged on update.
+      properties:
+        username:
+          type: string
+          description: Create only.
+        display_name:
+          type: string
+        email:
+          type: string
+        person_ref:
+          type: string
+        role:
+          type: string
+          enum: [admin, analyst, dba, auditor, access_manager]
+        assigned_dbs:
+          type: array
+          items:
+            type: string
+          deprecated: true
+          description: Removed (SEC-02 #3) — per-database scope was never enforced by any activity query. Still accepted so older clients keep working, but ignored; a non-empty value adds a warning to the response. Not returned.
+        permissions:
+          type: array
+          items:
+            type: string
+        disabled:
+          type: boolean
+        password:
+          type: string
+          format: password
+          description: Create only; empty generates a temporary password.
+    IdentityPolicyViolation:
+      type: object
+      properties:
+        error:
+          type: string
+        violations:
+          type: array
+          items:
+            type: string
+    IdentitySession:
+      type: object
+      properties:
+        id:
+          type: string
+        user_id:
+          type: string
+        username:
+          type: string
+        role:
+          type: string
+        ip:
+          type: string
+        user_agent:
+          type: string
+        auth_method:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        last_seen:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        current:
+          type: boolean
+          description: True for the session that made this request.
+    IdentityLoc:
+      type: object
+      properties:
+        tr:
+          type: string
+        en:
+          type: string
+    IdentityFinding:
+      type: object
+      properties:
+        key:
+          type: string
+        severity:
+          type: string
+          enum: [high, medium, low, info]
+        title:
+          $ref: '#/components/schemas/IdentityLoc'
+        detail:
+          $ref: '#/components/schemas/IdentityLoc'
+        users:
+          type: array
+          items:
+            type: string
+    IdentityPolicyCheck:
+      type: object
+      properties:
+        key:
+          type: string
+        title:
+          $ref: '#/components/schemas/IdentityLoc'
+        standard:
+          type: string
+        required:
+          type: string
+        actual:
+          type: string
+        required_en:
+          type: string
+        actual_en:
+          type: string
+        met:
+          type: boolean
+        implemented:
+          type: boolean
+    IdentityOverview:
+      type: object
+      properties:
+        totals:
+          type: object
+          properties:
+            users:
+              type: integer
+            active:
+              type: integer
+            disabled:
+              type: integer
+            locked:
+              type: integer
+            never_logged_in:
+              type: integer
+            stale_90d:
+              type: integer
+            must_change:
+              type: integer
+            noncompliant_password:
+              type: integer
+            unknown_password_age:
+              type: integer
+            expired_password:
+              type: integer
+            mfa_enabled:
+              type: integer
+            by_role:
+              type: object
+              additionalProperties:
+                type: integer
+            by_source:
+              type: object
+              additionalProperties:
+                type: integer
+            active_sessions:
+              type: integer
+        policy:
+          $ref: '#/components/schemas/AuthPasswordPolicy'
+        policy_configured:
+          type: boolean
+        policy_checks:
+          type: array
+          items:
+            $ref: '#/components/schemas/IdentityPolicyCheck'
+        mfa:
+          type: object
+          additionalProperties: true
+        ldap:
+          type: object
+          additionalProperties: true
+        sod:
+          type: object
+          properties:
+            enforced:
+              type: boolean
+            verdict:
+              type: string
+            access_managers:
+              type: integer
+            admins:
+              type: integer
+            person_conflicts:
+              type: integer
+        findings:
+          type: array
+          items:
+            $ref: '#/components/schemas/IdentityFinding'
+      additionalProperties: true
+    IdentityAccessSummary:
+      type: object
+      properties:
+        days:
+          type: integer
+        users:
+          type: array
+          items:
+            type: object
+            properties:
+              actor:
+                type: string
+              success:
+                type: integer
+              failed:
+                type: integer
+              ips:
+                type: integer
+              last_success:
+                type: string
+                format: date-time
+                nullable: true
+              last_failed:
+                type: string
+                format: date-time
+                nullable: true
+        recent_failures:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        totals:
+          type: object
+          properties:
+            success:
+              type: integer
+            failed:
+              type: integer
+            lockouts:
+              type: integer
+            idle_timeouts:
+              type: integer
+    IdentityGroupMapping:
+      type: object
+      description: An `assigned_dbs` field sent by older clients is ignored and not stored (SEC-02 #3; per-database scope does not exist).
+      required: [directory_group, role]
+      properties:
+        directory_group:
+          type: string
+          description: Directory / identity-provider group (or role) name.
+        role:
+          type: string
+          enum: [admin, analyst, dba, auditor, access_manager]
+        permissions:
+          type: array
+          items:
+            type: string
+    IdentityLDAPConfig:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        url:
+          type: string
+          example: ldaps://dc1.example.com:636
+        start_tls:
+          type: boolean
+          description: >-
+            With `ldap://`: send the StartTLS extended operation before any bind/search. If the server does not support or refuses it,
+            the connection is closed (never falls back to cleartext). Ignored for `ldaps://`.
+        allow_cleartext:
+          type: boolean
+          description: Explicit consent to LDAP without TLS (not recommended; user passwords travel in clear text).
+        insecure_skip_verify:
+          type: boolean
+          description: Turns server certificate verification off (not recommended; shown as a warning and an Assurance finding).
+        ca_cert_pem:
+          type: string
+          description: >-
+            PEM of the CA(s) that signed the directory server certificate (LDAPS / StartTLS). When set, only these CAs are trusted;
+            when empty, the system roots are. The certificate must contain the URL host as a DNS or IP SAN.
+        bind_dn:
+          type: string
+        bind_password:
+          type: string
+          format: password
+          description: |
+            Input only; never returned. Empty keeps the stored password only while the server (scheme, host, port), `bind_dn` and TLS
+            trust (`start_tls`, `insecure_skip_verify`, `ca_cert_pem`) are unchanged; otherwise it must be entered again (`400`), so the
+            stored password is never sent to a different server.
+        base_dn:
+          type: string
+        user_filter:
+          type: string
+          description: 'Search filter with the `{username}` placeholder.'
+        username_attr:
+          type: string
+        email_attr:
+          type: string
+        display_name_attr:
+          type: string
+        person_ref_attr:
+          type: string
+        group_base_dn:
+          type: string
+        group_filter:
+          type: string
+          description: 'Placeholders `{user_dn}` and `{username}`.'
+        member_of_attr:
+          type: string
+        group_mappings:
+          type: array
+          items:
+            $ref: '#/components/schemas/IdentityGroupMapping'
+        user_mappings:
+          type: array
+          maxItems: 500
+          description: |
+            Per-user roles without directory groups. `username` is the value of `username_attr` (case-insensitive). A user mapping
+            wins over group mappings and `default_role`, may be set before the user's first sign-in, and is re-applied at every
+            sign-in (the password is still checked by the directory). While segregation of duties is enforced an admin cannot add or
+            raise a user mapping to admin/access_manager, nor remove one while a privileged group mapping exists; an access_manager
+            must make that change (403 with the affected users).
+          items:
+            $ref: '#/components/schemas/IdentityUserMapping'
+        default_role:
+          type: string
+          description: Role when no mapping matches; empty rejects the sign-in.
+        auto_provision:
+          type: boolean
+        local_fallback:
+          type: boolean
+          description: Deprecated; ignored (the local sign-in rule while LDAP is on is fixed).
+        timeout_seconds:
+          type: integer
+    IdentityUserMapping:
+      type: object
+      required: [username, role]
+      properties:
+        username:
+          type: string
+          description: Directory username (no spaces or control characters); unique, case-insensitive.
+        role:
+          type: string
+          enum: [admin, analyst, dba, auditor, access_manager]
+    IdentityLDAPView:
+      allOf:
+        - $ref: '#/components/schemas/IdentityLDAPConfig'
+        - type: object
+          properties:
+            bind_password_set:
+              type: boolean
+            status:
+              type: object
+              additionalProperties: true
+              description: LDAP summary (host, transport, mappings, break-glass accounts, blocked local accounts, last test).
+            defaults:
+              $ref: '#/components/schemas/IdentityLDAPConfig'
+    IdentityLDAPTestResult:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        steps:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              ok:
+                type: boolean
+              detail:
+                type: string
+                description: >-
+                  Step result (Turkish). For `connect` it names the transport (LDAPS / StartTLS / unencrypted) and, over TLS, the TLS
+                  version and the server certificate (subject, SAN, issuer, expiry). A certificate failure says why (untrusted CA,
+                  name/IP not in the certificate SAN, expired, port does not speak TLS); a refused StartTLS never falls back to cleartext.
+              detail_en:
+                type: string
+                description: English text of `detail` (omitted when identical).
+              took_ms:
+                type: integer
+        warnings:
+          type: array
+          items:
+            type: string
+          description: E.g. unencrypted transport (ldap:// without StartTLS), certificate verification turned off, certificate expiring within 30 days.
+        warnings_en:
+          type: array
+          items:
+            type: string
+          description: English texts of `warnings`, in the same order.
+    IdentityLDAPLoginTest:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        error:
+          type: string
+        error_en:
+          type: string
+          description: English text of `error` (omitted when identical).
+        identity:
+          type: object
+          properties:
+            dn:
+              type: string
+            username:
+              type: string
+            email:
+              type: string
+            display_name:
+              type: string
+            person_ref:
+              type: string
+            groups:
+              type: array
+              items:
+                type: string
+        matched_roles:
+          type: array
+          items:
+            type: string
+        resolved_role:
+          type: string
+        user_mapped:
+          type: boolean
+          description: The role came from a per-user mapping (group mappings and the default role were not applied).
+        sod_conflict:
+          type: boolean
+    IdentitySSOConfig:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        provider_name:
+          type: string
+          description: Label of the sign-in button.
+          example: Okta
+        issuer:
+          type: string
+          description: Issuer URL; discovery is read from `/.well-known/openid-configuration` below it.
+        client_id:
+          type: string
+        client_secret:
+          type: string
+          format: password
+          description: Input only; never returned. Empty = public client (PKCE only) or keep the stored secret.
+        public_base_url:
+          type: string
+          description: Scheme + host[:port] that browsers use to reach QubeSight; the redirect URI is derived from it.
+        scopes:
+          type: string
+          description: Space-separated; must include `openid`.
+        groups_claim:
+          type: string
+          description: Empty = `groups`, `roles` and `realm_access.roles` are searched.
+        username_claim:
+          type: string
+          description: Empty = `preferred_username` → `email` → `sub`.
+        ca_cert_pem:
+          type: string
+        force_reauth:
+          type: boolean
+          description: Send `prompt=login` on every sign-in.
+        group_mappings:
+          type: array
+          items:
+            $ref: '#/components/schemas/IdentityGroupMapping'
+        default_role:
+          type: string
+        timeout_seconds:
+          type: integer
+        allow_insecure_http:
+          type: boolean
+          description: Explicit consent to a plain-HTTP issuer outside localhost (lab networks only).
+    IdentitySSOInput:
+      allOf:
+        - $ref: '#/components/schemas/IdentitySSOConfig'
+        - type: object
+          properties:
+            clear_client_secret:
+              type: boolean
+    IdentitySSOView:
+      allOf:
+        - $ref: '#/components/schemas/IdentitySSOConfig'
+        - type: object
+          properties:
+            client_secret_set:
+              type: boolean
+            redirect_uri:
+              type: string
+              description: Redirect URI to register at the provider (`<public_base_url>/api/v1/auth/oidc/callback`).
+            status:
+              type: object
+              properties:
+                configured:
+                  type: boolean
+                enabled:
+                  type: boolean
+                provider_name:
+                  type: string
+                issuer_host:
+                  type: string
+                issuer_scheme:
+                  type: string
+                mappings:
+                  type: integer
+                sso_users:
+                  type: integer
+                active_sso_sessions:
+                  type: integer
+                last_login_at:
+                  type: string
+                  format: date-time
+                  nullable: true
+                last_test_at:
+                  type: string
+                  format: date-time
+                  nullable: true
+                last_test_ok:
+                  type: boolean
+                  nullable: true
+                last_test_by:
+                  type: string
+            defaults:
+              $ref: '#/components/schemas/IdentitySSOConfig'
+    IdentitySSOTestResult:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        steps:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              ok:
+                type: boolean
+              advisory:
+                type: boolean
+                description: A failed advisory step does not block saving.
+              detail:
+                $ref: '#/components/schemas/IdentityLoc'
+              took_ms:
+                type: integer
+        warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/IdentityLoc'
+        discovery:
+          type: object
+          additionalProperties: true
+        redirect_uri:
+          type: string
+    IdentitySSOProbeResult:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        error_code:
+          type: string
+        error:
+          type: string
+        at:
+          type: string
+          format: date-time
+        by:
+          type: string
+        issuer:
+          type: string
+        subject:
+          type: string
+        username:
+          type: string
+        raw_username:
+          type: string
+        email:
+          type: string
+        display_name:
+          type: string
+        groups:
+          type: array
+          items:
+            type: string
+        claim_names:
+          type: array
+          items:
+            type: string
+        userinfo_used:
+          type: boolean
+        role:
+          type: string
+        matched_mappings:
+          type: array
+          items:
+            type: string
+        default_role_used:
+          type: boolean
+        sod_conflict:
+          type: boolean
+        username_conflict:
+          type: boolean
+        account_exists:
+          type: boolean
+        account_disabled:
+          type: boolean
+    IdentityMFAPolicy:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        required:
+          type: string
+          enum: [none, admins, all]
+        updated_by:
+          type: string
+        updated_at:
+          type: string
+          format: date-time
+    IdentityMFAPolicyView:
+      type: object
+      properties:
+        policy:
+          $ref: '#/components/schemas/IdentityMFAPolicy'
+        configured:
+          type: boolean
+        eligible:
+          type: integer
+          description: Enabled password-based (local/LDAP) accounts.
+        enrolled:
+          type: integer
+        exempt_sso:
+          type: integer
+        privileged:
+          type: integer
+        privileged_enrolled:
+          type: integer
+        pending:
+          type: array
+          description: Accounts without MFA (max 100; privileged/required first).
+          items:
+            type: object
+            additionalProperties: true
+        pending_total:
+          type: integer
+        defaults:
+          $ref: '#/components/schemas/IdentityMFAPolicy'
+        self_enrolled:
+          type: boolean
+    IdentitySoDReport:
+      type: object
+      properties:
+        verdict:
+          type: string
+          enum: [compliant, partial, non_compliant]
+        enforced:
+          type: boolean
+        enforced_since:
+          type: string
+          format: date-time
+          nullable: true
+        enforced_by:
+          type: string
+        policy:
+          type: object
+          properties:
+            enforce:
+              type: boolean
+            conflicts:
+              type: array
+              items:
+                type: array
+                items:
+                  type: string
+            updated_by:
+              type: string
+            updated_at:
+              type: string
+              format: date-time
+        checks:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        roles:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        conflicts:
+          type: array
+          items:
+            type: object
+            properties:
+              person:
+                type: string
+              accounts:
+                type: array
+                items:
+                  type: string
+              roles:
+                type: array
+                items:
+                  type: string
+              pairs:
+                type: array
+                items:
+                  type: array
+                  items:
+                    type: string
+        matrix:
+          type: object
+          description: Role × area permission matrix derived from the live authorization rules.
+          additionalProperties: true
+        actions_90d:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        denied_attempts:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        change_log:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        generated_at:
+          type: string
+          format: date-time
+    IdentityCapabilityError:
+      type: object
+      properties:
+        error:
+          type: string
+          example: capability_disabled
+        message:
+          type: string
+          description: 'Turkish text, "Enterprise özelliği: bu kurulumda kullanılamıyor".'
+        message_en:
+          type: string
+          description: 'English text, "Enterprise feature: not available in this installation".'
+        capability:
+          type: string
+          example: enterprise_auth
+    LicenseStatus:
+      type: object
+      properties:
+        valid:
+          type: boolean
+        active:
+          type: boolean
+        license_id:
+          type: string
+        customer_id:
+          type: string
+        edition:
+          type: string
+        provider:
+          type: string
+        offer_type:
+          type: string
+        subscription_id:
+          type: string
+        plan_id:
+          type: string
+        issued_at:
+          type: string
+          format: date-time
+        not_before:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        days_remaining:
+          type: integer
+        is_expired:
+          type: boolean
+        in_grace_period:
+          type: boolean
+        deployment_id:
+          type: string
+        node_bindings:
+          type: array
+          items:
+            type: string
+        max_monitored_databases:
+          type: integer
+        current_monitored_databases:
+          type: integer
+          description: Database servers with activity in the logs within `monitored_window_days`.
+        entitlements:
+          type: array
+          items:
+            type: string
+        undelivered_metering_records:
+          type: integer
+        last_metering_sync:
+          type: string
+          format: date-time
+        message:
+          type: string
+        message_code:
+          type: string
+          enum: [community, active, grace, expired, marketplace_unverified, marketplace_ended, trial, trial_ended, aws_pending, aws_denied, azure_pending, azure_community_plan, over_entitlement]
+        grace_period_days:
+          type: integer
+        monitored_window_days:
+          type: integer
+        verified_at:
+          type: string
+          format: date-time
+          description: Last successful cloud-marketplace entitlement check (marketplace installs only).
+        marketplace:
+          $ref: '#/components/schemas/MarketplaceCheckStatus'
+        trial:
+          type: object
+          description: >-
+            Marketplace Enterprise trial (30 days from the first boot of an AWS/Azure Marketplace install; recorded in the installation, no
+            call home). While it runs and no real license exists, Enterprise is on and message_code is `trial`. A real license always wins.
+          properties:
+            active: {type: boolean}
+            started_at: {type: string, format: date-time}
+            ends_at: {type: string, format: date-time}
+            days_left: {type: integer}
+            source: {type: string, enum: [azure-marketplace, aws-marketplace]}
+        paused_ingest:
+          type: array
+          description: >-
+            Enterprise ingest sources (Event Hub, Kinesis / Database Activity Streams, CloudWatch Logs) paused because Enterprise features are
+            off (an Enterprise feature): offsets and cursors do not move, events wait in the source and reading resumes where it stopped when the licence key is entered in Settings > License.
+            Reported by the workers (entries refreshed within the last 15 minutes).
+          items:
+            type: object
+            properties:
+              source: {type: string}
+              since: {type: string, format: date-time}
+              worker: {type: string}
+        over_entitlement:
+          type: object
+          description: >-
+            Present while the number of monitored databases exceeds the license limit (license file, AWS License Manager entitlement or
+            Azure enterprise-N plan). Ingestion is not stopped; message_code becomes `over_entitlement`, the UI shows a banner that cannot
+            be dismissed and a critical item on the Assurance overview, and a notification is sent when it starts and then daily, until a
+            new license is installed or the count drops within the limit. `simulated` marks a limit lowered by the test setting
+            `license_test_max_databases` (it can only lower the limit, never raise it).
+          properties:
+            current: {type: integer}
+            max: {type: integer}
+            provider: {type: string}
+            plan_id: {type: string}
+            since: {type: string, format: date-time}
+            simulated: {type: boolean}
+    MarketplaceCheckStatus:
+      type: object
+      description: >-
+        Cloud-marketplace entitlement check on this control plane (AWS License Manager, or on Azure the VM's Marketplace plan read from IMDS;
+        marketplace installs only). Enterprise features follow the result; Community ingestion and stored data are never affected, while
+        Enterprise-only ingest sources pause without data loss when Enterprise ends. A transient error keeps Enterprise for 14 days after the
+        last successful check; a definitive AWS denial (no active license) ends Enterprise after 72 hours.
+      properties:
+        provider:
+          type: string
+          example: aws_marketplace
+        product_sku:
+          type: string
+        entitlement:
+          type: string
+          description: Name of the counted entitlement (pricing dimension), e.g. `MonitoredDatabases`.
+        last_attempt_at:
+          type: string
+          format: date-time
+        last_success_at:
+          type: string
+          format: date-time
+        last_error:
+          type: string
+        definitive_denial:
+          type: boolean
+        entitled_databases:
+          type: integer
+          description: Databases purchased (0 = not a counted entitlement).
+        checked_out:
+          type: integer
+        over_entitlement:
+          type: boolean
+          description: More databases are monitored than entitled. Monitoring continues; the screen shows a warning.
+        enterprise_until:
+          type: string
+          format: date-time
+          description: Enterprise features stay on until this moment without another successful check.
+        checker:
+          type: string
+          enum: [this_node, other_node]
+          description: >-
+            In a cluster one node runs the License Manager check (PostgreSQL advisory lock); another node takes over when that node is gone.
+            `other_node`: this node's status fields may be old; the shared license record is still read from PostgreSQL.
+        config_source:
+          type: string
+          enum: [env, cluster]
+          description: Where this node got the marketplace settings (its own installation, or the cluster setting written by the first node).
+    LicenseAuditEntry:
+      type: object
+      properties:
+        id:
+          type: string
+        license_id:
+          type: string
+        action:
+          type: string
+          enum: [upload, activate, expire, reject]
+        actor:
+          type: string
+        details:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    SystemCapabilities:
+      type: object
+      properties:
+        schema_version:
+          type: integer
+        edition:
+          type: string
+        capabilities:
+          type: object
+          description: Capability id → enabled.
+          additionalProperties:
+            type: boolean
+        modules:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+              description:
+                type: string
+              category:
+                type: string
+              enabled:
+                type: boolean
+              required:
+                type: boolean
+        has_guardium_live:
+          type: boolean
+        has_guardium_archive:
+          type: boolean
+        has_guardium:
+          type: boolean
+        filebeat_enabled:
+          type: boolean
+        eventhub_enabled:
+          type: boolean
+        kinesis_enabled:
+          type: boolean
+        timestamp:
+          type: integer
+          description: Unix seconds.
+    SystemTimeZone:
+      type: object
+      required: [time_zone]
+      properties:
+        time_zone:
+          type: string
+          description: One of Europe/Istanbul, UTC, Europe/London, Europe/Berlin, America/New_York, America/Chicago, America/Los_Angeles, Asia/Dubai, Asia/Singapore, Asia/Tokyo, or the installation's own time zone (`default_time_zone`).
+          example: Europe/Istanbul
+        default_time_zone:
+          type: string
+          description: The installation's time zone (from the installer); the display time zone while none has been saved. Returned by GET.
+          example: UTC
+    SystemAsset:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        source_type:
+          type: string
+          enum: [kinesis, eventhub, filebeat, guardium_snmp, guardium_restore]
+        source_id:
+          type: string
+          description: Id of the related integration.
+        engine:
+          type: string
+          example: oracle
+        host:
+          type: string
+        port:
+          type: integer
+        db_name:
+          type: string
+        environment:
+          type: string
+          example: production
+        tags:
+          type: array
+          items:
+            type: string
+        status:
+          type: string
+          enum: [active, degraded, inactive]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    SystemReconcileResult:
+      type: object
+      properties:
+        run_id:
+          type: string
+        started_at:
+          type: string
+          format: date-time
+          description: Run list only.
+        trigger:
+          type: string
+          enum: [manual, restore]
+        device:
+          type: string
+        source_file:
+          type: string
+        from:
+          type: string
+          format: date-time
+        to:
+          type: string
+          format: date-time
+        dry_run:
+          type: boolean
+        live_candidates:
+          type: integer
+        archive_candidates:
+          type: integer
+        matched:
+          type: integer
+        matched_tier2:
+          type: integer
+          description: Matched by connection + second although the SQL text differs.
+        deleted:
+          type: integer
+          description: Live rows deleted (dry run → would be deleted).
+        kept_violation:
+          type: integer
+        kept_finalized:
+          type: integer
+          description: Matched but already finalised in the locked cold tier; not deleted.
+        unmatched_live:
+          type: integer
+        unmatched_archive:
+          type: integer
+        duration_ms:
+          type: integer
+        error:
+          type: string
+        senders:
+          type: array
+          items:
+            type: object
+            properties:
+              sender_ip:
+                type: string
+              candidates:
+                type: integer
+              matched:
+                type: integer
+              unmatched:
+                type: integer
+              unmatched_ids:
+                type: array
+                items:
+                  type: string

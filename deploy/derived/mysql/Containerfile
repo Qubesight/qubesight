@@ -1,0 +1,30 @@
+# QubeSight MySQL restore helper (compose profile "restore"): the Docker official mysql image of the locked digest (deploy/images.lock, row mysql:8.4) with two
+# removals/replacements, nothing else:
+#   1. MySQL Shell (package mysql-shell, /usr/lib/mysqlsh) is removed. Nothing in QubeSight calls mysqlsh (the helper starts mysqld, the product connects with a Go
+#      driver and the container health check is mysqladmin); the Python libraries it bundles (certifi, cryptography, pyOpenSSL, urllib3) carried 9 findings at the
+#      time of the 2.0.141 scan, one of them CRITICAL.
+#   2. gosu is rebuilt from its tagged source with the current Go toolchain. The vendor's gosu is built with an old Go standard library (26 findings, all in code the
+#      program never reaches). The rebuilt binary has the same command line; the official entrypoint calls it once, as root, to drop to the mysql user.
+# mysqld, the client tools and the data format are not touched. Built once by scripts/release/make-own-images.sh.
+ARG GO_IMAGE=golang:1.27.5-alpine
+ARG MYSQL_IMAGE
+FROM ${GO_IMAGE} AS gosu
+ARG GOSU_VERSION=1.20
+ENV CGO_ENABLED=0 GOFLAGS=-trimpath GOTOOLCHAIN=local
+RUN go install -ldflags '-s -w' "github.com/tianon/gosu@${GOSU_VERSION}" \
+ && mkdir -p /out && cp /go/bin/gosu /out/gosu && /out/gosu --version
+
+FROM ${MYSQL_IMAGE}
+RUN set -eux; \
+    microdnf remove -y mysql-shell; \
+    ! rpm -q mysql-shell; \
+    microdnf clean all; \
+    rm -rf /usr/lib/mysqlsh /usr/share/mysqlsh; \
+    mkdir -p /usr/share/doc/qubesight-image; \
+    rpm -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort > /usr/share/doc/qubesight-image/os-packages.txt; \
+    test -s /usr/share/doc/qubesight-image/os-packages.txt
+COPY --from=gosu /out/gosu /usr/local/bin/gosu
+COPY licenses/ /usr/share/licenses/qubesight/
+COPY NOTICE.txt /usr/share/licenses/qubesight/NOTICE.txt
+RUN gosu nobody true && gosu --version
+LABEL org.opencontainers.image.title="qubesight-restore-mysql"

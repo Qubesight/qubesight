@@ -1,0 +1,431 @@
+#!/usr/bin/env bash
+# Fake docker command: runs the installation wizard and install.sh tests without a real Docker (and without touching it).
+# It imitates only the subcommands that install.sh and the wizard use; the state is kept in files in the FAKE_DOCKER_STATE directory.
+#   FAKE_DOCKER_FAIL=build|build_dns|up|gateway|info|compose   ends that step with an error (FAKE_DOCKER_FAIL_ONCE=… only on the first call)
+#   FAKE_DOCKER_DELAY=0.05                            wait between steps (seconds)
+#   FAKE_DOCKER_MEM / FAKE_DOCKER_NCPU                docker info values
+#   FAKE_DOCKER_NETWORK_BACKEND=cni                   podman's network backend (if empty it gives a template error like Docker); if set the engine is podman
+#   FAKE_DOCKER_ROOTLESS=true                         podman in rootless mode (only with FAKE_DOCKER_NETWORK_BACKEND)
+#   FAKE_DOCKER_CH_LIMIT="bytes nanocpu"              limit of the running ClickHouse container (docker inspect; default 4G / 2.0); "compose up … clickhouse" turns it into the values in .env
+#   FAKE_DOCKER_CH_ENTRYPOINT='["/entrypoint.sh"]'    entry point of the running ClickHouse container (default: it has the 2.0.140 wrapper); recreating brings the wrapper
+#   FAKE_DOCKER_ASSISTANT=old|new|stopped              the assistant service (install.sh --update-assistant): old = running with the 2.0.140 start script (default), new = already on the 2.0.141 script,
+#                                                    stopped = no container; "compose up … assistant" brings the new script (state file wrapper=4) unless FAKE_DOCKER_ASSISTANT_NO_STATE=1
+#   FAKE_DOCKER_REPLICAS="table\tread_only\tqueue\tinactive\treplica"   system.replicas summary (default: no replicated table = single server);
+#                                                    FAKE_DOCKER_REPLICAS_AFTER is the summary after recreation
+#   FAKE_DOCKER_PEERS="address\tport"                  peer replica addresses in Keeper (system.zookeeper; separated by \n; default: one peer 192.0.2.2:9009)
+#   FAKE_DOCKER_PEERS_DOWN="address address"              the UI port of these addresses does not answer (the peer is down but its Keeper session has not dropped yet: system.replicas still says "active")
+#   FAKE_DOCKER_RESET_RC=N                            "control-plane -reset-password" ends with this exit code (default 0); the call is written to the reset_args file
+#   FAKE_DOCKER_PS_ONLY_PROJ=P                        "compose ps -q SERVICE" finds a container only when asked with "-p P"
+#   FAKE_DOCKER_CONFIG_IMAGES="a:1 b:2"               "compose config --images" prints these (default qubesight/ui:fake); FAKE_DOCKER_PULL_FAIL=1: "docker pull" fails
+#   FAKE_DOCKER_INFRA_IMAGES="redpanda=ref clickhouse=ref"   the image reference each existing container (a "compose ps -aq SVC" that finds one: STATE/up_SVC) was created with
+#                                                    (docker inspect -f '{{.Config.Image}}'); a service without an entry prints nothing (= no readable image)
+#   FAKE_DOCKER_PROJECT_CONTAINERS="project|service|dir ..."   containers of OTHER installations on this server ("docker ps -a --filter label=com.docker.compose.project=P")
+#   FAKE_DOCKER_HTTPS=down                            the front gateway's HTTPS does not answer
+#   FAKE_DOCKER_TLS_SOURCE / FAKE_DOCKER_TLS_FP       certificate source reported by the front gateway (self-signed|installer|custom) and fingerprint
+STATE="${FAKE_DOCKER_STATE:-$PWD/.fake-docker}"
+mkdir -p "$STATE"
+DELAY="${FAKE_DOCKER_DELAY:-0.05}"
+printf 'docker %s\n' "$*" >>"$STATE/calls.log"
+
+ALL_SERVICES="data-init metadata-db clickhouse redpanda control-plane worker snmp-trap ui gateway vector updater restore-mysql minio minio-init"
+
+should_fail() { # should_fail STEP
+  if [ "${FAKE_DOCKER_FAIL:-}" = "$1" ]; then return 0; fi
+  if [ "${FAKE_DOCKER_FAIL_ONCE:-}" = "$1" ] && [ ! -f "$STATE/failed_once_$1" ]; then
+    : >"$STATE/failed_once_$1"
+    return 0
+  fi
+  return 1
+}
+
+nap() { sleep "$DELAY"; }
+
+cmd="${1:-}"
+[ $# -gt 0 ] && shift
+case "$cmd" in
+  info)
+    if should_fail info; then echo "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" >&2; exit 1; fi
+    # FAKE_DOCKER_PODMAN=1: podman's docker compatibility layer (memory/cores under {{.Host.*}}; no {{.ServerVersion}})
+    if [ "${FAKE_DOCKER_PODMAN:-}" = 1 ]; then
+      case "$*" in
+        *Host.MemTotal*) echo "${FAKE_DOCKER_MEM:-17179869184}"; exit 0 ;;
+        *Host.CPUs*) echo "${FAKE_DOCKER_NCPU:-8}"; exit 0 ;;
+        *MemTotal*|*NCPU*|*ServerVersion*) echo "Error: template: info:1:2: can't evaluate field in type *define.Info" >&2; exit 125 ;;
+      esac
+    fi
+    case "$*" in
+      *Security.Rootless*) if [ -n "${FAKE_DOCKER_NETWORK_BACKEND:-}" ]; then echo "${FAKE_DOCKER_ROOTLESS:-false}"; else echo "template: :1:7: executing \"\" at <.Host.Security.Rootless>: can't evaluate field Host" >&2; exit 1; fi ;;
+      *DriverStatus*) if [ -n "${FAKE_DOCKER_CONTAINERD_STORE:-}" ]; then echo "[[driver-type io.containerd.snapshotter.v1]]"; else echo "[[Backing Filesystem extfs] [Supports d_type true]]"; fi ;;
+      *MemTotal*) echo "${FAKE_DOCKER_MEM:-17179869184}" ;;
+      *NetworkBackend*) if [ -n "${FAKE_DOCKER_NETWORK_BACKEND:-}" ]; then echo "$FAKE_DOCKER_NETWORK_BACKEND"; else echo "template: :1:7: executing \"\" at <.Host.NetworkBackend>: can't evaluate field Host" >&2; exit 1; fi ;;
+      *NCPU*) echo "${FAKE_DOCKER_NCPU:-8}" ;;
+      *ServerVersion*) echo "29.0.0-fake" ;;
+      *) echo "fake docker" ;;
+    esac
+    ;;
+  --version)
+    if [ -n "${FAKE_DOCKER_NETWORK_BACKEND:-}" ]; then echo "podman version 5.8.2"; else echo "Docker version 29.0.0-fake, build fake"; fi
+    ;;
+  version)
+    if should_fail info; then echo "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" >&2; exit 1; fi
+    if [ "${FAKE_DOCKER_PODMAN:-}" = 1 ]; then echo "4.9.4-rhel"; else echo "29.0.0-fake"; fi
+    ;;
+  image)
+    # docker image inspect [-f FORMAT] <ref>: only those in the FAKE_DOCKER_IMAGES list (space-separated) and those loaded with "docker load" exist.
+    # The format {{.Id}} prints the ID the archive declared ("FAKE-ID", default sha256:fake), {{range .RootFS.Layers}} its layers ("FAKE-LAYERS", "a,b," ; default none).
+    ref="${*: -1}"
+    case " ${FAKE_DOCKER_IMAGES:-} $(cat "$STATE/loaded_images" 2>/dev/null | tr '\n' ' ') " in *" $ref "*) ;; *) exit 1 ;; esac
+    row="$(awk -F'\t' -v r="$ref" '$1 == r { id=$2; ly=$3 } END { if (id != "" || ly != "") print id "\t" ly }' "$STATE/image_ids" 2>/dev/null)"
+    rid="${row%%$'\t'*}"; rly="${row#*$'\t'}"
+    case "$*" in
+      *RootFS.Layers*) printf '%s\n' "$rly" ;;
+      *.Id*) echo "${rid:-sha256:fake}" ;;
+      *) echo "sha256:fake" ;;
+    esac
+    ;;
+  load)
+    # docker load [-q] [-i FILE]: the "FAKE-IMAGE <ref>" lines in the fake archive count as loaded (offline bundle test); "FAKE-ID <id>" and "FAKE-LAYERS <a,b,>" right after it
+    # say what the runtime reports for that image. A real tar archive (the identity tests) carries the same lines in its member "fake-load".
+    src=""; prev=""
+    for a in "$@"; do [ "$prev" = "-i" ] && src="$a"; prev="$a"; done
+    if [ -n "$src" ]; then cat "$src" > "$STATE/load.bin"; else cat > "$STATE/load.bin"; fi
+    data="$(tar -xOf "$STATE/load.bin" fake-load 2>/dev/null || cat "$STATE/load.bin")"
+    printf '%s\n' "$data" | sed -n 's/^FAKE-IMAGE //p' >> "$STATE/loaded_images"
+    printf '%s\n' "$data" | sed -n 's/^FAKE-IMAGE /Loaded image: /p'
+    printf '%s\n' "$data" | awk '/^FAKE-IMAGE / { if (r != "") print r "\t" i "\t" l; r=$2; i=""; l=""; next } /^FAKE-ID / { i=$2 } /^FAKE-LAYERS / { l=$2 } END { if (r != "") print r "\t" i "\t" l }' >> "$STATE/image_ids"
+    ;;
+  pull)
+    # docker pull REF (the digest pull of install.sh): recorded; FAKE_DOCKER_PULL_FAIL=1 fails it (the pulled reference is kept in the "pulled" file)
+    ref="${*: -1}"
+    printf '%s\n' "$ref" >> "$STATE/pulled"
+    if [ "${FAKE_DOCKER_PULL_FAIL:-}" = 1 ]; then echo "Error response from daemon: manifest for $ref not found: manifest unknown" >&2; exit 1; fi
+    ;;
+  tag)
+    # docker tag SRC DST: DST exists afterwards when SRC was pulled (or loaded); the pair is recorded
+    printf '%s %s\n' "${1:-}" "${2:-}" >> "$STATE/tagged"
+    if grep -qxF "${1:-}" "$STATE/pulled" 2>/dev/null; then printf '%s\n' "${2:-}" >> "$STATE/loaded_images"; fi
+    ;;
+  save)
+    # docker save <ref>: the vault image (a fake tar) to standard output
+    echo "FAKE-IMAGE-TAR ${*: -1}"
+    ;;
+  run)
+    # docker run --rm -e … <image> ./control-plane -disaster-restore --check …: the wizard's "Test the backup". The arguments and which secret environment
+    # variables arrived (not their values) are recorded; the answer is FAKE_DOCKER_CHECK_JSON (or {"ok":true}).
+    case "$*" in *"-disaster-restore --check"*)
+      echo "$*" > "$STATE/check_args"
+      printf 'pass=%s sftp=%s s3=%s\n' "${QUBESIGHT_BACKUP_PASSPHRASE:+set}" "${QS_RESTORE_SFTP_PASSWORD:+set}" "${QS_RESTORE_S3_SECRET_KEY:+set}" > "$STATE/check_env"
+      out="${FAKE_DOCKER_CHECK_JSON:-}"
+      # FAKE_DOCKER_CHECK_FILE: the answer comes from a file (the test can change it between checks)
+      if [ -n "${FAKE_DOCKER_CHECK_FILE:-}" ] && [ -f "$FAKE_DOCKER_CHECK_FILE" ]; then out="$(cat "$FAKE_DOCKER_CHECK_FILE")"; fi
+      [ -n "$out" ] || out='{"ok":true}'
+      printf '%s\n' "$out"
+      ;;
+    esac
+    ;;
+  ps)
+    # docker ps -a --filter label=com.docker.compose.project=P --format ...: "service<TAB>working directory" of the containers FAKE_DOCKER_PROJECT_CONTAINERS lists for P
+    proj=""
+    for a in "$@"; do case "$a" in label=com.docker.compose.project=*) proj="${a#label=com.docker.compose.project=}" ;; esac; done
+    for e in ${FAKE_DOCKER_PROJECT_CONTAINERS:-}; do
+      p="${e%%|*}"; r="${e#*|}"; sv="${r%%|*}"; wd="${r#*|}"
+      [ "$p" = "$proj" ] && printf '%s\t%s\n' "$sv" "$wd"
+    done
+    ;;
+  volume)
+    # docker volume ls --filter label=... --format ... : writes the FAKE_DOCKER_VOLUMES list (space-separated)
+    if [ "${1:-}" = "ls" ]; then for v in ${FAKE_DOCKER_VOLUMES:-}; do echo "$v"; done; fi
+    # docker volume inspect NAME: only those in the FAKE_DOCKER_VOLUMES list exist
+    if [ "${1:-}" = "inspect" ]; then case " ${FAKE_DOCKER_VOLUMES:-} " in *" ${*: -1} "*) echo "[{}]" ;; *) exit 1 ;; esac; fi
+    ;;
+  inspect)
+    id="${*: -1}"
+    case "$*" in *Config.Image*)
+      for kv in ${FAKE_DOCKER_INFRA_IMAGES:-}; do [ "${kv%%=*}" = "${id#fake-}" ] && { echo "${kv#*=}"; exit 0; }; done
+      exit 0 ;;
+    esac
+    case "$*" in *HostConfig.Memory*)
+      if [ -f "$STATE/ch_limit" ]; then cat "$STATE/ch_limit"; else echo "${FAKE_DOCKER_CH_LIMIT:-4294967296 2000000000}"; fi
+      exit 0 ;;
+    esac
+    case "$*" in *Config.Entrypoint*)
+      # entry point of the running ClickHouse container (default: it has the 2.0.140 wrapper)
+      if [ -f "$STATE/ch_recreated" ]; then echo '["/bin/bash","/usr/local/bin/qs-clickhouse-start.sh"]'; else echo "${FAKE_DOCKER_CH_ENTRYPOINT:-[\"/bin/bash\",\"/usr/local/bin/qs-clickhouse-start.sh\"]}"; fi
+      exit 0 ;;
+    esac
+    case "$*" in *Config.Cmd*)
+      # start script of the running assistant container: the 2.0.140 one has no .model-generation handling; the current (wrapper 4) one has the death record (.assistant-deaths)
+      if [ ! -f "$STATE/assistant_recreated" ] && [ "${FAKE_DOCKER_ASSISTANT:-old}" = gen2 ]; then echo '["d=/var/lib/qubesight/models; g=$d/.model-generation; llama-server -m $d/model.gguf"]'   # wrapper 2: model handling, no context size
+      elif [ -f "$STATE/assistant_recreated" ] || [ "${FAKE_DOCKER_ASSISTANT:-old}" = new ]; then echo '["d=/var/lib/qubesight/models; g=$d/.model-generation; cf=$d/.assistant-context; df=$d/.assistant-deaths; llama-server -m $d/model.gguf"]'
+      else echo '["m=/var/lib/qubesight/models/gemma-3-4b-it-Q4_K_M.gguf; exec llama-server -m $m"]'; fi
+      exit 0 ;;
+    esac
+    svc="${id#fake-}"
+    case "$svc" in
+      data-init|minio-init) [ -f "$STATE/up_$svc" ] && echo "exited||0" || echo "exited||1" ;;
+      *) [ -f "$STATE/up_$svc" ] && echo "running|healthy|0" || echo "exited||1" ;;
+    esac
+    ;;
+  compose)
+    # global flags (--project-directory X, --env-file X, -f X, -p X) are skipped
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        -p) PROJ="$2"; shift 2 ;;
+        --project-directory|--env-file|-f|--profile) shift 2 ;;
+        *) break ;;
+      esac
+    done
+    sub="${1:-}"
+    [ $# -gt 0 ] && shift
+    case "$sub" in
+      run)
+        # DR: install.sh --recovery-bundle opens the bundle with the product image (control-plane -open-recovery-bundle). The passphrase "dogru-parola-123" is accepted.
+        case "$*" in
+          *-open-recovery-bundle*)
+            if [ "${QUBESIGHT_RECOVERY_PASSPHRASE:-}" != "dogru-parola-123" ]; then echo "kurtarma paketi açılamadı: parola yanlış" >&2; exit 1; fi
+            echo "BACKUP_ENCRYPTION_KEY=bk0123456789"; echo "GUARDIUM_SECRET_KEY=primarysecret123"; echo "QUBESIGHT_MFA_KEY=primarymfa456"
+            echo "$*" > "$STATE/recovery_run_args"
+            exit 0 ;;
+          *"-disaster-restore --print-env"*)
+            # Disaster recovery (1/2): the backup passphrase "yedek-parolasi-123" is accepted.
+            if [ "${QUBESIGHT_BACKUP_PASSPHRASE:-}" != "yedek-parolasi-123" ]; then echo "yedek parolası yanlış" >&2; exit 1; fi
+            echo "GUARDIUM_SECRET_KEY=restoredsecret123"; echo "QUBESIGHT_MFA_KEY=restoredmfa456"
+            echo "$*" > "$STATE/disaster_print_args"
+            exit 0 ;;
+          *"-disaster-restore --plan"*)
+            # Disaster recovery plan: the contents of FAKE_DOCKER_PLAN_FILE (QS_PLAN_* / QS_PROFILE_* lines) are written, the exit code is FAKE_DOCKER_PLAN_RC.
+            echo "$*" > "$STATE/disaster_plan_args"
+            [ -z "${FAKE_DOCKER_PLAN_FILE:-}" ] || cat "$FAKE_DOCKER_PLAN_FILE"
+            exit "${FAKE_DOCKER_PLAN_RC:-0}" ;;
+          *"--entrypoint /bin/sh assistant -c"*)
+            # Models volume (install.sh): the volume is imitated with the STATE/assistant_vol directory. The shell script install.sh passes is RUN
+            # (with the volume path and the mounted source directory substituted), so the real model.gguf / model.json / .model-generation writes are exercised.
+            # FAKE_DOCKER_FAIL=assistant_copy makes the copy fail. Every call is logged to STATE/assistant_runs.
+            echo "$*" >> "$STATE/assistant_runs"
+            vol="$STATE/assistant_vol"; mkdir -p "$vol"
+            src_dir=""; prev=""; script=""
+            for a in "$@"; do
+              if [ "$prev" = "-v" ]; then case "$a" in *:/qs-model-src:ro) src_dir="${a%:/qs-model-src:ro}" ;; esac; fi
+              if [ "$prev" = "-c" ]; then script="$a"; fi
+              prev="$a"
+            done
+            case "$script" in
+              *"/qs-model-src/"*)
+                if should_fail assistant_copy; then echo "cp: write error: No space left on device" >&2; exit 1; fi ;;
+            esac
+            script="${script//\/var\/lib\/qubesight\/models/$vol}"
+            script="${script//\/qs-model-src/$src_dir}"
+            /bin/sh -c "$script"
+            exit $? ;;
+          *"-disaster-restore --rejoin"*)
+            echo "$*" > "$STATE/disaster_rejoin_args"
+            # An older control-plane image still prints the Turkish [küme] prefix (FAKE_DOCKER_OLD_CLI=1); the current one prints [cluster].
+            if [ -n "${FAKE_DOCKER_OLD_CLI:-}" ]; then echo "[küme] istek kümeye bırakıldı"; echo "[küme] node-1 kendi yerine döndü"
+            else echo "[cluster] the request was left to the cluster"; echo "[cluster] node-1 returned to its own place"; fi
+            exit 0 ;;
+        esac
+        ;;
+      version)
+        if should_fail compose; then echo "docker: 'compose' is not a docker command." >&2; exit 1; fi
+        echo "5.5.1-fake"
+        ;;
+      config)
+        case "$*" in
+          *--services*) printf '%s\n' $ALL_SERVICES ;;
+          *--images*) if [ -n "${FAKE_DOCKER_CONFIG_IMAGES:-}" ]; then printf '%s\n' $FAKE_DOCKER_CONFIG_IMAGES; else echo "qubesight/ui:fake"; fi ;;
+          *) : ;;
+        esac
+        ;;
+      build)
+        echo "#1 [internal] load build definition from Dockerfile"; nap
+        echo "#2 [control-plane builder 1/5] FROM docker.io/library/golang:1.24"; nap
+        echo "#3 [ui builder 3/6] RUN npm ci"; nap
+        echo "#4 [gateway builder 4/5] RUN go build -o /out/qubesight-gateway"; nap
+        if should_fail build; then echo "ERROR: failed to solve: process \"/bin/sh -c go build\" did not complete successfully: exit code: 1" >&2; exit 1; fi
+        # build_dns: the error podman gives when its DNS server cannot resolve a name (the base image cannot be pulled even if the server has internet)
+        if should_fail build_dns; then echo 'creating build container: initializing source docker://golang:1.27.2-alpine: pinging container registry registry-1.docker.io: Get "https://registry-1.docker.io/v2/": dial tcp: lookup registry-1.docker.io on [fd7a:115c:a1e0::53]:53: dial udp [fd7a:115c:a1e0::53]:53: connect: cannot assign requested address' >&2; exit 1; fi
+        echo "#5 exporting to image"; nap
+        ;;
+      up)
+        # Only the assistant (install.sh --update-assistant): the new start script replaces the old one and writes its state line.
+        case "${*: -1}" in assistant)
+          echo "$*" >> "$STATE/assistant_up_calls"
+          if should_fail assistant_up; then echo "Error response from daemon: fake assistant failure" >&2; exit 1; fi
+          : >"$STATE/up_assistant"; : >"$STATE/assistant_recreated"
+          exit 0 ;;
+        esac
+        scale0=""
+        want=""
+        for a in "$@"; do
+          case "$a" in
+            gateway=0) scale0=1 ;;
+            -*|--*) ;;
+            *) case " $ALL_SERVICES " in *" $a "*) want="$want $a" ;; esac ;;
+          esac
+        done
+        if [ -n "$want" ] && [ "$want" = " gateway" ]; then
+          if should_fail gateway; then echo "Error response from daemon: driver failed programming external connectivity: Bind for 0.0.0.0:3000 failed: port is already allocated" >&2; exit 1; fi
+          echo " Container qubesight_gateway  Starting"; nap
+          : >"$STATE/up_gateway"
+          echo " Container qubesight_gateway  Started"
+          exit 0
+        fi
+        if should_fail up; then echo "Error response from daemon: Conflict. The container name \"/qubesight_clickhouse\" is already in use" >&2; exit 1; fi
+        # If a service name is given (e.g. only redpanda first for Kafka authentication) only those and redpanda's dependency data-init start.
+        if [ -n "$want" ]; then
+          case " $want " in *" redpanda "*) want="$want data-init" ;; esac
+          # ClickHouse was recreated: the container limit returns to the values in .env (docker compose deploy.resources.limits)
+          case " $want " in *" clickhouse "*)
+            m="$(sed -n 's/^CLICKHOUSE_MEMORY=//p' .env 2>/dev/null | tail -1)"; c="$(sed -n 's/^CLICKHOUSE_CPUS=//p' .env 2>/dev/null | tail -1)"
+            bytes=0; case "${m:-4G}" in *G) bytes=$(( ${m%G} * 1073741824 )) ;; *) bytes=4294967296 ;; esac
+            echo "$bytes $(awk -v c="${c:-2.0}" 'BEGIN { printf "%d", c * 1000000000 }')" > "$STATE/ch_limit"
+            : > "$STATE/ch_recreated" ;;
+          esac
+          for svc in $want; do echo " Container $svc  Starting"; nap; : >"$STATE/up_$svc"; done
+          exit 0
+        fi
+        for svc in $ALL_SERVICES; do
+          [ "$svc" = "gateway" ] && [ -n "$scale0" ] && continue
+          echo " Container $svc  Starting"; nap
+          : >"$STATE/up_$svc"
+        done
+        echo " all services started"
+        ;;
+      ps)
+        quiet=0; svc=""; json=0
+        for a in "$@"; do
+          case "$a" in
+            -q|-aq|-qa) quiet=1 ;;
+            json) json=1 ;;
+            -*|--*) ;;
+            *) svc="$a" ;;
+          esac
+        done
+        if [ -n "$svc" ]; then
+          # FAKE_DOCKER_PS_ONLY_PROJ=P: only the project asked with "-p P" counts as running (other projects are empty; cluster node placement test)
+          if [ -n "${FAKE_DOCKER_PS_ONLY_PROJ:-}" ] && [ "${PROJ:-}" != "$FAKE_DOCKER_PS_ONLY_PROJ" ]; then exit 0; fi
+          [ -f "$STATE/up_$svc" ] && echo "fake-$svc"
+        elif [ "$json" = 1 ]; then
+          for s in $ALL_SERVICES; do
+            [ -f "$STATE/up_$s" ] && printf '{"Service":"%s","State":"running","Health":"healthy","ExitCode":0}\n' "$s"
+          done
+        else
+          for s in $ALL_SERVICES; do [ -f "$STATE/up_$s" ] && echo "fake-$s"; done
+        fi
+        exit 0
+        ;;
+      exec)
+        # docker compose exec -T control-plane curl … URL → writes only the HTTP status code
+        # (for the certificate status `sh -c '… $GATEWAY_TLS_URL/tls'` is called: the source and fingerprint are given with FAKE_DOCKER_TLS_SOURCE / FAKE_DOCKER_TLS_FP)
+        url="${*: -1}"
+        # State line of the assistant service (install.sh --update-assistant waits for wrapper=4 written by the 2.0.141 script)
+        case "$*" in *".assistant-node"*)
+          if [ -f "$STATE/assistant_recreated" ] || [ "${FAKE_DOCKER_ASSISTANT:-old}" = new ]; then
+            [ "${FAKE_DOCKER_ASSISTANT_NO_STATE:-}" = 1 ] || echo "state=running mem_kb=16000000 cpus=8 ctx=4096 ctxwant=4096 memlimit=6442450944 wrapper=4"
+          else echo "state=running mem_kb=16000000 cpus=8"; fi
+          exit 0 ;;
+        esac
+        # Password recovery (install.sh --reset-password): the command line and environment are recorded; the fake temporary password goes to standard output, the status message to standard error.
+        # FAKE_DOCKER_RESET_RC=3|4|5|6|7|1 imitates the exit code (default 0).
+        case "$*" in *"-reset-password"*)
+          echo "$*" > "$STATE/reset_args"
+          echo "fake: reset done" >&2
+          [ "${FAKE_DOCKER_RESET_RC:-0}" = 0 ] || exit "$FAKE_DOCKER_RESET_RC"
+          echo "Fake-Temp-Pa55w0rd!"; exit 0 ;;
+        esac
+        # ClickHouse queries (install.sh --resize-clickhouse): replica summary and answer check
+        # Peer replica liveness probe: GET /ping to the peer's inter-replica port with bash /dev/tcp in the container
+        case "$*" in *"/dev/tcp/"*)
+          peer="${*: -3:1}"
+          echo "$*" >> "$STATE/peer_probes"
+          case " ${FAKE_DOCKER_PEERS_DOWN:-} " in *" $peer "*) exit 1 ;; esac
+          exit 0 ;;
+        esac
+        case "$*" in *clickhouse-client*)
+          case "$*" in
+            *replica_name*) printf '/clickhouse/tables/01/t/replicas\tnode-1\n' ;;
+            *system.zookeeper*) printf '%b\n' "${FAKE_DOCKER_PEERS-192.0.2.2\t9009}" ;;
+            *system.replicas*)
+              if [ -f "$STATE/ch_limit" ] && [ -n "${FAKE_DOCKER_REPLICAS_AFTER:-}" ]; then printf '%b\n' "$FAKE_DOCKER_REPLICAS_AFTER"; else printf '%b\n' "${FAKE_DOCKER_REPLICAS:-0\t0\t0\t0\t0}"; fi ;;
+            *) echo 1 ;;
+          esac
+          exit 0 ;;
+        esac
+        # The backup passphrase is given through standard input: the incoming line is kept for the check (it must not be on the command line).
+        case "$*" in *-set-backup-passphrase*) cat >"$STATE/backup_pass.stdin"; echo '{"key_id":"fake0001"}'; exit 0 ;; esac
+        # Install settings (install_profile): the JSON comes through standard input; FAKE_DOCKER_PROFILE=fail imitates a failing write.
+        # The binary is first searched for the command name (grep): FAKE_DOCKER_PROFILE=unsupported imitates a control-plane older than 2.0.4 (no such command).
+        case "$*" in *"grep -qF -e -set-install-profile"*)
+          [ "${FAKE_DOCKER_PROFILE:-}" = unsupported ] && exit 1
+          exit 0 ;;
+        esac
+        case "$*" in *-set-install-profile*)
+          cat >"$STATE/install_profile.stdin"
+          if [ "${FAKE_DOCKER_PROFILE:-}" = fail ]; then echo '{"ok":false,"message":"sahte hata"}'; exit 1; fi
+          echo '{"ok":true,"servers":1}'; exit 0 ;;
+        esac
+        # Backup location (SFTP): the settings and secrets come through standard input; FAKE_DOCKER_BACKUP_DEST=host_key imitates a server key mismatch.
+        case "$*" in *-set-backup-destination*)
+          cat >"$STATE/backup_dest.stdin"
+          if [ "${FAKE_DOCKER_BACKUP_DEST:-}" = host_key ]; then echo '{"ok":false,"code":"host_key","fingerprint":"SHA256:SunulanAnahtar0000000000000000000000000000000"}'; exit 3; fi
+          echo '{"ok":true,"method":"sftp"}'; exit 0 ;;
+        esac
+        # Vault (--cold-mode vault): the image comes from standard input, the password through an environment variable (it must not be on the command line).
+        case "$*" in *-coldtier-vault*)
+          echo "$*" > "$STATE/vault_args"; cat > "$STATE/vault_image.stdin"
+          printf '%s|%s|%s|%s\n' "${QS_VAULT_SSH_PASSWORD:-}" "${QS_VAULT_HOST_KEY:-}" "${QS_VAULT_IMAGE_STDIN:-}" "${QS_VAULT_SSH_USER:-}" > "$STATE/vault_env"
+          if should_fail vault; then echo "image    failed   fake error"; exit 1; fi
+          echo "configure done     the cold tier was pointed at the vault"; exit 0 ;;
+        esac
+        # Broker usage report (cluster property enable_metrics_reporter): FAKE_BROKER_REPORT=true|false (default false)|absent (a broker without the property);
+        # FAKE_BROKER_REPORT_SET=fail makes the write fail. Every call is logged in rpk_calls; a successful write turns the value to false.
+        case "$*" in *"redpanda rpk cluster config get enable_metrics_reporter"*)
+          echo "get" >> "$STATE/rpk_calls"
+          [ "${FAKE_BROKER_REPORT:-false}" = absent ] && { echo "property enable_metrics_reporter not found" >&2; exit 1; }
+          if [ -f "$STATE/broker_report" ]; then cat "$STATE/broker_report"; else echo "${FAKE_BROKER_REPORT:-false}"; fi
+          exit 0 ;;
+        esac
+        case "$*" in *"redpanda rpk cluster config set enable_metrics_reporter false"*)
+          echo "set" >> "$STATE/rpk_calls"
+          [ "${FAKE_BROKER_REPORT_SET:-}" = fail ] && { echo "admin API: forbidden" >&2; exit 1; }
+          echo false > "$STATE/broker_report"; exit 0 ;;
+        esac
+        # Kafka authentication: the script and passwords come through standard input (they must not be on the command line); every call is written to a separate file.
+        case "$*" in *"redpanda bash -s"*)
+          n=$(( $(ls "$STATE"/kafka_auth.*.stdin 2>/dev/null | wc -l) + 1 ))
+          cat >"$STATE/kafka_auth.$n.stdin"
+          if should_fail kafka_auth; then echo "[kafka-auth] ERROR: fake error" >&2; exit 1; fi
+          echo "[kafka-auth] done: SASL/SCRAM (SCRAM-SHA-256) and authorisation are on"; exit 0 ;;
+        esac
+        # Disaster recovery (2/2): the settings and the latest days are restored.
+        case "$*" in *"-disaster-restore --yes"*) echo "$*" > "$STATE/disaster_restore_args"; [ "${QUBESIGHT_BACKUP_PASSPHRASE:-}" = "yedek-parolasi-123" ] || exit 1; echo '{"ok":true}'; exit 0 ;; esac
+        # FAKE_DOCKER_HTTPS=down: the front gateway's HTTPS does not answer (plain HTTP works)
+        case "$url" in https://gateway*) [ "${FAKE_DOCKER_HTTPS:-up}" = down ] && { echo 000; exit 0; } ;; esac
+        case "$url" in
+          *GATEWAY_TLS_URL*)
+            if [ -f "$STATE/up_gateway" ]; then
+              printf '{"enabled":true,"status":{"active":{"id":"fake","source":"%s","subject":"CN=fake","fingerprint_sha256":"%s","chain":[]},"persistent":true}}\n' \
+                "${FAKE_DOCKER_TLS_SOURCE:-self-signed}" "${FAKE_DOCKER_TLS_FP:-AA:BB:CC:DD}"
+            fi
+            ;;
+          *gateway:8080*) [ -f "$STATE/up_gateway" ] && echo 200 || echo 000 ;;
+          *auth/login*) echo "${FAKE_DOCKER_LOGIN_CODE:-200}" ;;
+          *) echo 200 ;;
+        esac
+        ;;
+      logs) echo "fake log line for ${*: -1}" ;;
+      down) rm -f "$STATE"/up_* ;;
+      stop|rm)
+        # If a service name is given only those stop (like real docker compose); otherwise all of them.
+        named=""
+        for a in "$@"; do
+          case "$a" in -*|--*) ;; *) case " $ALL_SERVICES " in *" $a "*) named="$named $a" ;; esac ;; esac
+        done
+        if [ -n "$named" ]; then for svc in $named; do rm -f "$STATE/up_$svc"; done; else rm -f "$STATE"/up_*; fi
+        ;;
+      *) : ;;
+    esac
+    ;;
+  *) : ;;
+esac
+exit 0

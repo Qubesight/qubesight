@@ -1,0 +1,12 @@
+QubeSight PostgreSQL image - third-party notices
+
+This image is the Docker official postgres image (PostgreSQL 16, Alpine Linux variant) with the Alpine packages upgraded (apk upgrade) and its gosu helper
+replaced by Alpine's su-exec. PostgreSQL itself is unmodified. The PostgreSQL licence is in /usr/share/licenses/postgresql/COPYRIGHT.
+The Alpine packages keep their licence metadata in the apk database (`apk info -a <package>`); the exact package set is in
+/usr/share/doc/qubesight-image/os-packages.txt.
+
+Written offer for GPL/LGPL components (BusyBox, apk-tools and any other GPL or LGPL package in this image; all unmodified): for at least three years after we
+last distribute this image, FK Labs LLC will give any third party, for a charge no more than the cost of physically performing source distribution, a complete
+machine-readable copy of the corresponding source code of those components, on request to support@fklabs.co (subject "Source code request", stating the image
+name and version). FK Labs fulfils a request by obtaining the source at exactly the versions in os-packages.txt from the Alpine Linux aports repository and
+package archive and sending it.

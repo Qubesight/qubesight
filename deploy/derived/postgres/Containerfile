@@ -1,0 +1,30 @@
+# QubeSight PostgreSQL (single-server metadata database): the Docker official postgres image of the locked digest (deploy/images.lock, row postgres:16-alpine,
+# the 16.x-alpine3.25 variant) with three changes, nothing else:
+#   1. "apk upgrade": security fixes of Alpine packages published after the base image was built.
+#   2. gosu is removed and replaced by Alpine's su-exec behind a three-line gosu-compatible script (gosu-compat.sh: same arguments, sets HOME like gosu does). The
+#      official entrypoint calls "gosu postgres ..." once, as root, to drop to the postgres user; the vendor's gosu is a static Go program built with an old Go
+#      standard library (26 findings at the time of the 2.0.141 scan, all in code the program never reaches, but a finding all the same). su-exec is a C program of
+#      the distribution, updated by "apk upgrade". Same major version, same data format.
+#   3. The licence texts and the package list of the image, as the other images QubeSight builds carry them (deploy/cluster/patroni/licenses/NOTICE.txt).
+# PostgreSQL and its libraries are not touched: the data directory of a 2.0.140 installation opens unchanged. Built once by scripts/release/make-own-images.sh.
+ARG PG_IMAGE
+FROM ${PG_IMAGE}
+# The removal and the links are two RUN steps on purpose: with both in one layer the vendor's binary stays in the layer below and a scanner that reads layer by layer
+# (Trivy) still reports the removed gosu; a layer that only deletes carries the whiteout.
+RUN set -eux; \
+    apk upgrade --no-cache; \
+    apk add --no-cache su-exec; \
+    rm -f /usr/local/bin/gosu /usr/local/bin/su-exec
+COPY gosu-compat.sh /usr/local/bin/gosu
+RUN set -eux; \
+    chmod 0755 /usr/local/bin/gosu; \
+    ln -s /sbin/su-exec /usr/local/bin/su-exec; \
+    gosu nobody true; \
+    test "$(gosu postgres sh -c 'echo $HOME')" = /var/lib/postgresql; \
+    mkdir -p /usr/share/doc/qubesight-image /usr/share/licenses/postgresql; \
+    cp /etc/alpine-release /usr/share/doc/qubesight-image/alpine-release; \
+    apk list --installed 2>/dev/null | sort > /usr/share/doc/qubesight-image/os-packages.txt; \
+    test -s /usr/share/doc/qubesight-image/os-packages.txt
+COPY licenses/COPYRIGHT /usr/share/licenses/postgresql/COPYRIGHT
+COPY NOTICE.txt /usr/share/licenses/qubesight/NOTICE.txt
+LABEL org.opencontainers.image.title="qubesight-postgres" org.opencontainers.image.licenses="PostgreSQL"

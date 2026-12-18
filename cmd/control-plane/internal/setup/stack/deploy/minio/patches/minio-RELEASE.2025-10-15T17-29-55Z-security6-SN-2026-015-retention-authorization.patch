@@ -1,0 +1,192 @@
+QubeSight MinIO patch 6 of the security patches: SN-2026-015 (PutObjectRetention authorization and GOVERNANCE bypass).
+Applies on top of patches 1 to 5 on tag RELEASE.2025-10-15T17-29-55Z.
+
+Origin: OWN change, written after reproducing the problem on our qs2 build. The behaviour is described by the ledger entry SN-2026-015 of the fork pgsty/silo
+(https://silo.pgsty.com/about/security-advisories/ ; fix commits 14042b5aa, PR 234 and 235); no text of the fork was used.
+Root cause: isPutRetentionAllowed (cmd/auth-handler.go) returned success if the caller held s3:PutObjectRetention OR the request carried X-Amz-Bypass-Governance-Retention: true
+and (for a retention being set to GOVERNANCE only) s3:BypassGovernanceRetention. For a request that clears the retention the raw header value was trusted: no permission was checked at all.
+Reproduced on qs2 with GOVERNANCE objects: a user with only s3:PutObjectRetention cleared and shortened the lock by sending the bypass header without s3:BypassGovernanceRetention;
+a user with only s3:BypassGovernanceRetention did the same without s3:PutObjectRetention; a user with no S3 permission but the bypass header cleared a lock. COMPLIANCE was not affected.
+Fix: s3:PutObjectRetention is required for every retention change first; weakening an active GOVERNANCE retention (shorter date, other mode, clearing) additionally needs the
+header AND s3:BypassGovernanceRetention; COMPLIANCE can only be extended; clearing is evaluated with s3:object-lock-remaining-retention-days = 0 so a Deny on that key applies.
+The owner (root) credentials keep all rights. The product uses only the root credentials of its own MinIO and COMPLIANCE retention (GOVERNANCE in trial mode).
+diff --git a/cmd/auth-handler.go b/cmd/auth-handler.go
+index e6c3bab..e29b229 100644
+--- a/cmd/auth-handler.go
++++ b/cmd/auth-handler.go
+@@ -674,48 +674,60 @@ func setAuthMiddleware(h http.Handler) http.Handler {
+ 	})
+ }
+ 
+-func isPutRetentionAllowed(bucketName, objectName string, retDays int, retDate time.Time, retMode objectlock.RetMode, byPassSet bool, r *http.Request, cred auth.Credentials, owner bool) (s3Err APIErrorCode) {
+-	var retSet bool
+-	if cred.AccessKey == "" {
+-		return ErrAccessDenied
+-	}
+-
++// retentionConditionValues returns the policy condition values for a retention
++// change: the requested mode and date, and the days left until that date
++// (0 when the retention is being cleared).
++func retentionConditionValues(r *http.Request, cred auth.Credentials, retDays int, retDate time.Time, retMode objectlock.RetMode) map[string][]string {
+ 	conditions := getConditionValues(r, "", cred)
+ 	conditions["object-lock-mode"] = []string{string(retMode)}
+ 	conditions["object-lock-retain-until-date"] = []string{retDate.UTC().Format(time.RFC3339)}
+-	if retDays > 0 {
++	if retDays > 0 || !retMode.Valid() {
+ 		conditions["object-lock-remaining-retention-days"] = []string{strconv.Itoa(retDays)}
+ 	}
+-	if retMode == objectlock.RetGovernance && byPassSet {
+-		byPassSet = globalIAMSys.IsAllowed(policy.Args{
+-			AccountName:     cred.AccessKey,
+-			Groups:          cred.Groups,
+-			Action:          policy.BypassGovernanceRetentionAction,
+-			BucketName:      bucketName,
+-			ObjectName:      objectName,
+-			ConditionValues: conditions,
+-			IsOwner:         owner,
+-			Claims:          cred.Claims,
+-		})
++	return conditions
++}
++
++// isPutRetentionAllowed reports whether the caller holds s3:PutObjectRetention
++// for this change. The permission is always required: s3:BypassGovernanceRetention
++// does not replace it (see isGovernanceBypassAllowed for the bypass itself).
++func isPutRetentionAllowed(bucketName, objectName string, retDays int, retDate time.Time, retMode objectlock.RetMode, r *http.Request, cred auth.Credentials, owner bool) (s3Err APIErrorCode) {
++	if cred.AccessKey == "" {
++		return ErrAccessDenied
+ 	}
+ 	if globalIAMSys.IsAllowed(policy.Args{
+ 		AccountName:     cred.AccessKey,
+ 		Groups:          cred.Groups,
+ 		Action:          policy.PutObjectRetentionAction,
+ 		BucketName:      bucketName,
+-		ConditionValues: conditions,
++		ConditionValues: retentionConditionValues(r, cred, retDays, retDate, retMode),
+ 		ObjectName:      objectName,
+ 		IsOwner:         owner,
+ 		Claims:          cred.Claims,
+ 	}) {
+-		retSet = true
+-	}
+-	if byPassSet || retSet {
+ 		return ErrNone
+ 	}
+ 	return ErrAccessDenied
+ }
+ 
++// isGovernanceBypassAllowed is true only when the request asks for the bypass
++// (X-Amz-Bypass-Governance-Retention: true) and the caller holds
++// s3:BypassGovernanceRetention for the object.
++func isGovernanceBypassAllowed(bucketName, objectName string, retDays int, retDate time.Time, retMode objectlock.RetMode, r *http.Request, cred auth.Credentials, owner bool) bool {
++	if cred.AccessKey == "" || !objectlock.IsObjectLockGovernanceBypassSet(r.Header) {
++		return false
++	}
++	return globalIAMSys.IsAllowed(policy.Args{
++		AccountName:     cred.AccessKey,
++		Groups:          cred.Groups,
++		Action:          policy.BypassGovernanceRetentionAction,
++		BucketName:      bucketName,
++		ObjectName:      objectName,
++		ConditionValues: retentionConditionValues(r, cred, retDays, retDate, retMode),
++		IsOwner:         owner,
++		Claims:          cred.Claims,
++	})
++}
++
+ // isPutActionAllowed - check if PUT operation is allowed on the resource, this
+ // call verifies bucket policies and IAM policies, supports multi user
+ // checks etc.
+diff --git a/cmd/bucket-object-lock.go b/cmd/bucket-object-lock.go
+index 909d156..d09c3b3 100644
+--- a/cmd/bucket-object-lock.go
++++ b/cmd/bucket-object-lock.go
+@@ -175,59 +175,46 @@ func enforceRetentionBypassForPut(ctx context.Context, r *http.Request, oi Objec
+ 
+ 	// Pass in relative days from current time, to additionally
+ 	// to verify "object-lock-remaining-retention-days" policy if any.
++	// Clearing the retention (no mode) is evaluated as 0 days.
+ 	days := int(math.Ceil(math.Abs(objRetention.RetainUntilDate.Sub(t).Hours()) / 24))
++	if !objRetention.Mode.Valid() {
++		days = 0
++	}
++
++	// s3:PutObjectRetention is required for every retention change, whatever
++	// the state of the object and whether or not the bypass header is sent.
++	// s3:BypassGovernanceRetention is an addition to it, never a replacement.
++	if isPutRetentionAllowed(oi.Bucket, oi.Name, days, objRetention.RetainUntilDate.Time, objRetention.Mode, r, cred, owner) == ErrAccessDenied {
++		return errAuthentication
++	}
+ 
+ 	ret := objectlock.GetObjectRetentionMeta(oi.UserDefined)
+-	if ret.Mode.Valid() {
+-		// Retention has expired you may change whatever you like.
+-		if ret.RetainUntilDate.Before(t) {
+-			apiErr := isPutRetentionAllowed(oi.Bucket, oi.Name,
+-				days, objRetention.RetainUntilDate.Time,
+-				objRetention.Mode, byPassSet, r, cred,
+-				owner)
+-			if apiErr == ErrAccessDenied {
+-				return errAuthentication
+-			}
+-			return nil
+-		}
++	// No retention, or the retention has expired: you may change whatever you like.
++	if !ret.Mode.Valid() || ret.RetainUntilDate.Before(t) {
++		return nil
++	}
+ 
+-		switch ret.Mode {
+-		case objectlock.RetGovernance:
+-			govPerm := isPutRetentionAllowed(oi.Bucket, oi.Name, days,
+-				objRetention.RetainUntilDate.Time, objRetention.Mode,
+-				byPassSet, r, cred, owner)
+-			// Governance mode retention period cannot be shortened, if x-amz-bypass-governance is not set.
++	switch ret.Mode {
++	case objectlock.RetGovernance:
++		// Governance mode retention can only be extended (same mode, later or equal
++		// date) with s3:PutObjectRetention alone. Shortening, changing the mode or
++		// clearing it needs the bypass: the header AND s3:BypassGovernanceRetention.
++		if objRetention.Mode != objectlock.RetGovernance || objRetention.RetainUntilDate.Before((ret.RetainUntilDate.Time)) {
+ 			if !byPassSet {
+-				if objRetention.Mode != objectlock.RetGovernance || objRetention.RetainUntilDate.Before((ret.RetainUntilDate.Time)) {
+-					return ObjectLocked{Bucket: oi.Bucket, Object: oi.Name, VersionID: oi.VersionID}
+-				}
+-			}
+-			if govPerm == ErrAccessDenied {
+-				return errAuthentication
+-			}
+-			return nil
+-		case objectlock.RetCompliance:
+-			// Compliance retention mode cannot be changed or shortened.
+-			// https://docs.aws.amazon.com/AmazonS3/latest/dev/object-lock-overview.html#object-lock-retention-modes
+-			if objRetention.Mode != objectlock.RetCompliance || objRetention.RetainUntilDate.Before((ret.RetainUntilDate.Time)) {
+ 				return ObjectLocked{Bucket: oi.Bucket, Object: oi.Name, VersionID: oi.VersionID}
+ 			}
+-			apiErr := isPutRetentionAllowed(oi.Bucket, oi.Name,
+-				days, objRetention.RetainUntilDate.Time, objRetention.Mode,
+-				false, r, cred, owner)
+-			if apiErr == ErrAccessDenied {
++			if !isGovernanceBypassAllowed(oi.Bucket, oi.Name, days, objRetention.RetainUntilDate.Time, objRetention.Mode, r, cred, owner) {
+ 				return errAuthentication
+ 			}
+-			return nil
+ 		}
+ 		return nil
+-	} // No pre-existing retention metadata present.
+-
+-	apiErr := isPutRetentionAllowed(oi.Bucket, oi.Name,
+-		days, objRetention.RetainUntilDate.Time,
+-		objRetention.Mode, byPassSet, r, cred, owner)
+-	if apiErr == ErrAccessDenied {
+-		return errAuthentication
++	case objectlock.RetCompliance:
++		// Compliance retention mode cannot be changed or shortened.
++		// https://docs.aws.amazon.com/AmazonS3/latest/dev/object-lock-overview.html#object-lock-retention-modes
++		if objRetention.Mode != objectlock.RetCompliance || objRetention.RetainUntilDate.Before((ret.RetainUntilDate.Time)) {
++			return ObjectLocked{Bucket: oi.Bucket, Object: oi.Name, VersionID: oi.VersionID}
++		}
++		return nil
+ 	}
+ 	return nil
+ }

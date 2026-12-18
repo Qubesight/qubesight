@@ -1,0 +1,8 @@
+<!-- Cloud identity (AWS: EC2 instance role, IMDSv2): when s3()/BACKUP TO S3 is called without keys, ClickHouse takes the identity from AWS's default
+     chain (environment variables, EC2 metadata). When the locked store setting is auth=iam the product writes no keys into queries.
+     For access to IMDSv2 from the container, for example the metadata "hop limit" must be at least 2 (the CloudFormation template sets it). -->
+<clickhouse>
+    <s3>
+        <use_environment_credentials>true</use_environment_credentials>
+    </s3>
+</clickhouse>

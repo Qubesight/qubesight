@@ -1,0 +1,52 @@
+{
+  "name": "ui",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "prebuild": "node scripts/sync-legal.cjs",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "check": "tsc --noEmit --incremental false",
+    "test:setup02d": "node scripts/setup02d-browser-smoke.cjs",
+    "test:setup02d:contract": "node scripts/setup02d-browser-contract.cjs",
+    "check:i18n": "node scripts/i18n-audit.cjs --fail && node scripts/i18n-keys.cjs --fail",
+    "check:tailwind": "tailwindcss -c tailwind.config.ts -i src/app/globals.css -o .tailwind-audit.css && node scripts/tailwind-dead-class-audit.cjs .tailwind-audit.css --fail && node scripts/tailwind-variants.test.cjs",
+    "test:tailwind": "node scripts/tailwind-alpha-contract.test.cjs",
+    "test:shell": "node scripts/shell-responsive-smoke.cjs",
+    "test:text-budget": "node scripts/text-budget.test.cjs && node scripts/infohint-placement.test.cjs",
+    "test:cold-late": "node scripts/cold-late-ack.test.cjs && node scripts/cold-tier-review4.test.cjs",
+    "check:design": "node scripts/check-design.cjs",
+    "test": "node scripts/run-tests.cjs",
+    "check:oss": "node scripts/oss-hygiene.test.cjs",
+    "check:notices": "node scripts/third-party-notices.cjs --check",
+    "notices": "node scripts/third-party-notices.cjs"
+  },
+  "dependencies": {
+    "@tanstack/react-table": "^8.21.3",
+    "@xyflow/react": "^12.11.6",
+    "lucide-react": "^1.23.0",
+    "next": "15.5.29",
+    "qrcode.react": "4.2.0",
+    "react": "^18",
+    "react-dom": "^18",
+    "recharts": "^3.9.2",
+    "swagger-ui-dist": "5.33.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "@types/react": "^18",
+    "@types/react-dom": "^18",
+    "eslint": "^8",
+    "eslint-config-next": "15.5.29",
+    "postcss": "^8.5.31",
+    "puppeteer-core": "^25.11.0",
+    "tailwindcss": "^3.4.1",
+    "typescript": "^5"
+  },
+  "overrides": {
+    "postcss": "$postcss",
+    "postcss-selector-parser": "^7.1.6"
+  }
+}

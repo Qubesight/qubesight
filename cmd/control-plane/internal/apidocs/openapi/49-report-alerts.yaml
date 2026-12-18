@@ -1,0 +1,764 @@
+tags:
+  - name: Report Alerts
+    description: |
+      Report alerts ("Reports → Alert" and "Alerts → Report alerts"). A report's view (columns, filters, grouping) is stored as a SNAPSHOT; on its
+      own schedule the server runs the report for an evaluation window, compares the row count with a condition (the report comes back empty /
+      non-empty / more than N rows / fewer than N rows) and, when the condition holds, a normal alert of category `report_alert` is raised
+      (notifications, templates, SIEM forwarding and the alert explanation work as for any alert). Example: "DML statements of DB user AHMET, last
+      24 hours" runs every day at 08:00 and raises an alert when it is not empty.
+
+      Edition and roles: the licensed capability `scheduled_reports` (Enterprise, same as scheduled report deliveries) AND `alerts`. Reading is open to
+      alert readers (admin, analyst, DBA, auditor; recipient addresses only to admin and auditor). Creating, changing, pausing, snoozing, deleting and
+      "run now" are `admin` only (creating alert rules is admin-only, deliveries need admin or `reports:export`; the intersection is admin). "Try now"
+      and the schedule preview are open to admin, analyst and DBA and neither raise alerts nor write records. Every change is written to the self-audit
+      trail (category `alert`, actions `report_alert_create|update|delete|pause|resume|snooze|refresh|run`).
+
+      Snapshot: the alert keeps working when the saved report is edited or deleted (it runs with the definition captured when it was created); the
+      list shows `snapshot_state` (`same`, `changed`, `deleted`, `builtin`) and `refresh-snapshot` replaces the snapshot with the report's current
+      definition. Counting is bounded: "is it empty" reads one row, "more than N" reads N+1 rows (up to 1,000; above that the report screen's exact
+      count is used); grouped or summary reports count their groups. The count shown is the one the report screen shows for the same window; when the
+      exact total cannot be computed in time it is reported as "at least N". Evaluation failures are never silent: after `fail_threshold` consecutive
+      failures a separate alert "Report alert could not be evaluated" is raised and the error is shown on the row. In a cluster the scheduler runs in
+      one control-plane at a time and an alert is claimed row by row; after downtime a missed alert is evaluated once, not once per missed time.
+paths:
+  /api/v1/assurance/report-alerts:
+    get:
+      tags: [Report Alerts]
+      operationId: listReportAlerts
+      summary: List report alerts
+      description: >-
+        All report alerts with the next three evaluation times (`upcoming`), the last run (time, count, state, error), the number of open alerts and
+        the snapshot state, plus whether the general outgoing mail server is configured, the display time zone and the limits.
+      responses:
+        '200':
+          description: Report alerts.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  alerts:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ReportAlert'
+                  mail_configured:
+                    type: boolean
+                  time_zone:
+                    type: string
+                  limits:
+                    type: object
+                    additionalProperties:
+                      type: integer
+        '403':
+          description: Role cannot read alerts, or the capability is not licensed.
+        '503':
+          description: PostgreSQL unavailable.
+    post:
+      tags: [Report Alerts]
+      operationId: createReportAlert
+      summary: Create a report alert
+      description: >-
+        Validates and stores a report alert. The server takes the snapshot of the report itself (a client-sent definition is ignored); an unknown
+        report is rejected. Requires `admin`.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportAlertInput'
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  alert:
+                    $ref: '#/components/schemas/ReportAlert'
+        '400':
+          description: Validation error (message in `error`).
+        '403':
+          description: Requires `admin`.
+        '409':
+          description: The installation limit of report alerts is reached.
+  /api/v1/assurance/report-alerts/{id}:
+    get:
+      tags: [Report Alerts]
+      operationId: getReportAlert
+      summary: One report alert with its last runs
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: The alert and its last 30 runs.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  alert:
+                    $ref: '#/components/schemas/ReportAlert'
+                  runs:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ReportAlertRun'
+        '404':
+          description: Not found.
+    put:
+      tags: [Report Alerts]
+      operationId: updateReportAlert
+      summary: Change a report alert
+      description: >-
+        Replaces the editable settings (filters, window, schedule, condition, severity, recipients, policy). The report and its snapshot do not change
+        here (use `refresh-snapshot`). Requires `admin`.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportAlertInput'
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  alert:
+                    $ref: '#/components/schemas/ReportAlert'
+        '400':
+          description: Validation error.
+        '403':
+          description: Requires `admin`.
+        '404':
+          description: Not found.
+    delete:
+      tags: [Report Alerts]
+      operationId: deleteReportAlert
+      summary: Delete a report alert
+      description: Deletes the definition and its run history; its open alerts are resolved, the alert history stays in the alert list. Requires `admin`.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Deleted.
+        '403':
+          description: Requires `admin`.
+        '404':
+          description: Not found.
+  /api/v1/assurance/report-alerts/{id}/enabled:
+    post:
+      tags: [Report Alerts]
+      operationId: setReportAlertEnabled
+      summary: Pause or resume a report alert
+      description: Resuming computes the next evaluation time from now. Requires `admin`.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled:
+                  type: boolean
+      responses:
+        '200':
+          description: Updated alert.
+        '403':
+          description: Requires `admin`.
+        '404':
+          description: Not found.
+  /api/v1/assurance/report-alerts/{id}/snooze:
+    post:
+      tags: [Report Alerts]
+      operationId: snoozeReportAlert
+      summary: Snooze a report alert
+      description: >-
+        While snoozed the alert keeps being evaluated and recorded but raises no alert; `hours` 0 removes the snooze (0–2160). Requires `admin`.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hours]
+              properties:
+                hours:
+                  type: integer
+                  minimum: 0
+                  maximum: 2160
+      responses:
+        '200':
+          description: Updated alert.
+        '400':
+          description: Invalid duration.
+        '403':
+          description: Requires `admin`.
+        '404':
+          description: Not found.
+  /api/v1/assurance/report-alerts/{id}/refresh-snapshot:
+    post:
+      tags: [Report Alerts]
+      operationId: refreshReportAlertSnapshot
+      summary: Refresh the snapshot from the report
+      description: >-
+        Replaces the stored report definition with the report's current one. The alert's own filters, window, schedule and condition are not changed.
+        Conflict when the report no longer exists (the alert keeps its last snapshot). Requires `admin`.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Updated alert.
+        '403':
+          description: Requires `admin`.
+        '404':
+          description: Not found.
+        '409':
+          description: The report no longer exists.
+  /api/v1/assurance/report-alerts/{id}/run:
+    post:
+      tags: [Report Alerts]
+      operationId: runReportAlertNow
+      summary: Evaluate a report alert now
+      description: >-
+        Starts an evaluation in the background (a real one: the alert is raised, refreshed or resolved and a run record is written). Returns 202;
+        the result shows on the alert row (`last_run_at`, `last_state`) and in `runs`. Conflict while the alert is already being evaluated. Requires `admin`.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '202':
+          description: Started.
+        '403':
+          description: Requires `admin`.
+        '404':
+          description: Not found.
+        '409':
+          description: Already being evaluated.
+  /api/v1/assurance/report-alerts/test:
+    post:
+      tags: [Report Alerts]
+      operationId: testReportAlert
+      summary: Try a report alert without creating it
+      description: >-
+        Runs the report for the window the definition would use now and returns the count, whether the condition holds (`would_fire`) and the first
+        rows. No alert is raised and nothing is stored. Requires `admin`, `analyst` or `dba`.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportAlertInput'
+      responses:
+        '200':
+          description: Result.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  window_from:
+                    type: string
+                    format: date-time
+                  window_to:
+                    type: string
+                    format: date-time
+                  count:
+                    type: integer
+                    format: int64
+                  count_exact:
+                    type: boolean
+                    description: False when the count is "at least `count`".
+                  condition_met:
+                    type: boolean
+                  would_fire:
+                    type: boolean
+                  columns:
+                    type: array
+                    items:
+                      type: string
+                  sample:
+                    type: array
+                    items:
+                      type: array
+                      items:
+                        type: string
+                  duration_ms:
+                    type: integer
+                  open_href:
+                    type: string
+                    description: Reports page link with the evaluated window (half-open, `toex=1`) and filters; it reproduces `count`.
+                  value:
+                    type: number
+                    description: Aggregate of the numeric column (`value_above`/`value_below`) or the change in percent (`change_pct`).
+                  previous_count:
+                    type: integer
+                    format: int64
+                    description: '`change_pct`: row count of the previous successful evaluation (the baseline).'
+                  groups_met:
+                    type: integer
+                    description: Per-group alerts - number of groups that meet the condition.
+                  groups:
+                    type: array
+                    description: Per-group alerts - the groups that would alert (at most `group_cap`).
+                    items:
+                      type: object
+                      properties:
+                        key:
+                          type: string
+                        count:
+                          type: integer
+                          format: int64
+                        value:
+                          type: number
+                  note:
+                    type: string
+                    enum: ['', no_baseline, groups_capped, partial]
+        '400':
+          description: Validation error or unknown report.
+        '403':
+          description: Role not allowed.
+        '502':
+          description: The report could not be run.
+  /api/v1/assurance/report-alerts/backtest:
+    post:
+      tags: [Report Alerts]
+      operationId: backtestReportAlert
+      summary: Backtest a report alert over its last scheduled windows
+      description: >-
+        Evaluates the definition as if it had run at the last `windows` (1-12, default 6) instants of its schedule, oldest first, and returns per
+        window the count, the value, whether the condition held and whether a NEW alert would have been opened under the policy (state change:
+        only on a false-to-true transition or a new group). Consecutive windows chain like real runs (since previous run, change baseline).
+        Nothing is stored and no alert is raised; total budget 90 s (windows not reached are returned with note `skipped`). With `id` of a saved
+        alert its stored report snapshot is used. Audited as `report_alert_backtest`. Requires `admin`, `analyst` or `dba`.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/ReportAlertInput'
+                - type: object
+                  properties:
+                    id:
+                      type: integer
+                    windows:
+                      type: integer
+                      minimum: 1
+                      maximum: 12
+      responses:
+        '200':
+          description: Per-window results.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  windows:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        run_at:
+                          type: string
+                          format: date-time
+                        window_from:
+                          type: string
+                          format: date-time
+                        window_to:
+                          type: string
+                          format: date-time
+                        count:
+                          type: integer
+                          format: int64
+                        count_exact:
+                          type: boolean
+                        value:
+                          type: number
+                        condition_met:
+                          type: boolean
+                        would_alert:
+                          type: boolean
+                        groups_met:
+                          type: integer
+                        note:
+                          type: string
+                          enum: ['', no_baseline, groups_capped, partial, skipped]
+                        error:
+                          type: string
+                        error_en:
+                          type: string
+                  alerts:
+                    type: integer
+                    description: Number of windows that would have opened a new alert.
+                  evaluated:
+                    type: integer
+                  requested:
+                    type: integer
+                  policy:
+                    type: string
+        '400':
+          description: Validation error, unknown report or an unusable definition.
+        '403':
+          description: Role not allowed.
+  /api/v1/assurance/report-alerts/preview:
+    post:
+      tags: [Report Alerts]
+      operationId: previewReportAlertSchedule
+      summary: Preview a report alert schedule
+      description: Next three evaluation times of a schedule and the window the first evaluation would look at. Carries no data.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [schedule, window]
+              properties:
+                schedule:
+                  $ref: '#/components/schemas/ReportAlertSchedule'
+                window:
+                  $ref: '#/components/schemas/ReportAlertWindow'
+                time_zone:
+                  type: string
+      responses:
+        '200':
+          description: Preview.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  upcoming:
+                    type: array
+                    items:
+                      type: string
+                      format: date-time
+                  window_from:
+                    type: string
+                    format: date-time
+                  window_to:
+                    type: string
+                    format: date-time
+                  time_zone:
+                    type: string
+        '400':
+          description: Invalid schedule, window or time zone.
+        '403':
+          description: Role not allowed.
+components:
+  schemas:
+    ReportAlertSchedule:
+      type: object
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum: [interval, daily, weekly]
+        every_minutes:
+          type: integer
+          minimum: 5
+          maximum: 10080
+          description: For `interval` (every N minutes; the UI offers minutes and hours).
+        weekdays:
+          type: array
+          description: ISO weekdays (Monday = 1 … Sunday = 7), required for `weekly`.
+          items:
+            type: integer
+            minimum: 1
+            maximum: 7
+        hour:
+          type: integer
+          minimum: 0
+          maximum: 23
+        minute:
+          type: integer
+          minimum: 0
+          maximum: 59
+    ReportAlertWindow:
+      type: object
+      required: [kind]
+      description: >-
+        The period the report is run for, computed at each evaluation. `last` = the last `amount` `unit`; `since_previous_run` = from the end of the
+        previous successful evaluation (at most 7 days back after downtime); `today` = local midnight to now; `previous_day|previous_week|previous_month` =
+        the whole calendar period before the evaluation (same as scheduled deliveries).
+      properties:
+        kind:
+          type: string
+          enum: [last, since_previous_run, today, previous_day, previous_week, previous_month]
+        amount:
+          type: integer
+          minimum: 1
+        unit:
+          type: string
+          enum: [minutes, hours, days]
+    ReportAlertCondition:
+      type: object
+      required: [kind]
+      description: >-
+        Row-count conditions count the rows the report returns (for a grouped report, the number of groups): `empty` = 0 rows (silence
+        detection), `not_empty` = at least 1, `more_than` / `less_than` compare with `threshold`. Since 2.0.139: `value_above` / `value_below`
+        compare `agg(column)` with `value` (sum, avg, min, max; no rows → sum 0, others undefined → not met; over 100 000 rows only conclusive
+        results are accepted); `change_pct` compares the exact row count with the previous successful evaluation (`pct` percent, `direction`; no
+        baseline → not met; only with `last`, `previous_day`, `previous_week` windows). `group_column` raises one alert per value of that column
+        (with `not_empty`, `more_than`, `value_above`, `value_below`), at most `group_cap` (default 10, max 50) plus one alert for the rest.
+        Windows are half-open `[from, to)` on whole seconds.
+      properties:
+        kind:
+          type: string
+          enum: [empty, not_empty, more_than, less_than, value_above, value_below, change_pct]
+        threshold:
+          type: integer
+          format: int64
+          minimum: 0
+        column:
+          type: string
+          description: Numeric column of the report output (`value_above` / `value_below`).
+        agg:
+          type: string
+          enum: [sum, avg, min, max]
+          description: Aggregate over the rows (default `max`).
+        value:
+          type: number
+          description: Threshold for `value_above` / `value_below`.
+        pct:
+          type: number
+          minimum: 1
+          maximum: 100000
+          description: Minimum change in percent (`change_pct`).
+        direction:
+          type: string
+          enum: [up, down, any]
+          description: Direction of the change (default `any`).
+        group_column:
+          type: string
+          description: Output column whose values split the rows into groups; one alert per group.
+        group_cap:
+          type: integer
+          minimum: 1
+          maximum: 50
+    ReportAlertInput:
+      type: object
+      required: [name, report_name, window, schedule, condition]
+      properties:
+        name:
+          type: string
+          maxLength: 200
+        report_name:
+          type: string
+          description: The report (catalog or built-in); the server captures its definition as the snapshot.
+        params:
+          type: array
+          description: Filters exactly as the report screen sends them (`key`, `value`); a `group_by` entry makes the alert count groups.
+          items:
+            type: object
+            properties:
+              key:
+                type: string
+              value:
+                type: string
+        search:
+          type: string
+        columns:
+          type: array
+          items:
+            type: string
+        sort_column:
+          type: string
+        sort_order:
+          type: string
+          enum: [ASC, DESC]
+        window:
+          $ref: '#/components/schemas/ReportAlertWindow'
+        schedule:
+          $ref: '#/components/schemas/ReportAlertSchedule'
+        time_zone:
+          type: string
+          description: IANA zone the daily/weekly times and calendar windows are read in (default the product display zone).
+        condition:
+          $ref: '#/components/schemas/ReportAlertCondition'
+        severity:
+          type: string
+          enum: [info, low, medium, high, critical]
+        channel_ids:
+          type: array
+          description: Notification channels (Settings → Notifications); empty = every eligible channel.
+          items:
+            type: string
+        mail_recipients:
+          type: array
+          description: Extra mail recipients (up to 50), sent through the general outgoing mail server like alert-rule recipients.
+          items:
+            type: string
+        sample_rows:
+          type: integer
+          minimum: 0
+          maximum: 20
+          description: How many of the first rows the notification carries.
+        policy:
+          type: string
+          enum: [state_change, every_time]
+          description: '`state_change` (default) alerts once when the condition becomes true and resolves when it becomes false; `every_time` alerts at every evaluation where it is true.'
+        fail_threshold:
+          type: integer
+          minimum: 1
+          maximum: 20
+          description: Consecutive failed evaluations before the "could not be evaluated" alert is raised (default 3).
+        enabled:
+          type: boolean
+          description: Default true when omitted.
+        snooze_until:
+          type: string
+          format: date-time
+    ReportAlert:
+      allOf:
+        - $ref: '#/components/schemas/ReportAlertInput'
+        - type: object
+          properties:
+            id:
+              type: integer
+            has_definition:
+              type: boolean
+            snapshot_state:
+              type: string
+              enum: [same, changed, deleted, builtin, unknown]
+            next_run_at:
+              type: string
+              format: date-time
+            last_run_at:
+              type: string
+              format: date-time
+            last_status:
+              type: string
+              enum: ['', ok, failed]
+            last_state:
+              type: string
+              enum: ['', clear, fired, steady, resolved, snoozed, quiet, error]
+            last_error:
+              type: string
+            last_count:
+              type: integer
+              format: int64
+            last_count_exact:
+              type: boolean
+            last_value:
+              type: number
+              description: Numeric result of the last evaluation (aggregate or change percent).
+            firing:
+              type: boolean
+            consecutive_failures:
+              type: integer
+            open_alerts:
+              type: integer
+            running:
+              type: boolean
+            upcoming:
+              type: array
+              items:
+                type: string
+                format: date-time
+            created_by:
+              type: string
+            created_at:
+              type: string
+              format: date-time
+    ReportAlertRun:
+      type: object
+      properties:
+        id:
+          type: integer
+        trigger:
+          type: string
+          enum: [schedule, manual]
+        triggered_by:
+          type: string
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [running, ok, failed]
+        window_from:
+          type: string
+          format: date-time
+        window_to:
+          type: string
+          format: date-time
+        row_count:
+          type: integer
+          format: int64
+        count_exact:
+          type: boolean
+        condition_met:
+          type: boolean
+        state:
+          type: string
+        alert_ref:
+          type: integer
+          description: Number of the alert raised or refreshed.
+        duration_ms:
+          type: integer
+        error:
+          type: string
+        value:
+          type: number
+          description: Aggregate of the numeric column or change percent.
+        groups_met:
+          type: integer
+          description: Per-group alerts - groups that met the condition.
+        note:
+          type: string
+          enum: ['', no_baseline, groups_capped, partial]

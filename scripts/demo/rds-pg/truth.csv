@@ -1,0 +1,133 @@
+schema,table,column,expected_sensitive,expected_label,expected_regulation,expected_groups,notes
+public,customers,*,yes,PII,GDPR,class.pii;reg.gdpr,customer master data
+public,customers,customer_id,no,,,,surrogate key
+public,customers,full_name,yes,PII,GDPR,,
+public,customers,email,yes,PII,GDPR,,
+public,customers,phone,yes,PII,GDPR,,E.164
+public,customers,ssn,yes,PII,GDPR,,US SSN (national id)
+public,customers,date_of_birth,yes,PII,GDPR,,
+public,customers,address_line,yes,PII,GDPR,,
+public,customers,city,yes,PII,GDPR,,part of the postal address (quasi-identifier)
+public,customers,postal_code,yes,PII,GDPR,,
+public,customers,country_code,no,,,,decoy
+public,customers,email_verified,no,,,,decoy: boolean flag named after e-mail
+public,customers,contact_preference,no,,,,decoy: email/sms/phone/none
+public,customers,loyalty_tier,no,,,,decoy
+public,customers,created_at,no,,,,decoy
+public,products,*,no,,,,decoy table
+public,products,product_id,no,,,,
+public,products,sku,no,,,,
+public,products,product_name,no,,,,
+public,products,category,no,,,,
+public,products,phone_model,no,,,,decoy: device model named after phone
+public,products,unit_price,no,,,,
+public,products,stock_qty,no,,,,
+public,products,created_at,no,,,,
+public,orders,*,no,,,,decoy table (numeric customer FK only)
+public,orders,order_id,no,,,,
+public,orders,customer_id,no,,,,numeric FK
+public,orders,order_status,no,,,,
+public,orders,total_amount,no,,,,
+public,orders,currency_code,no,,,,
+public,orders,country_code,no,,,,
+public,orders,shipping_method,no,,,,
+public,orders,created_at,no,,,,
+public,orders,updated_at,no,,,,
+public,loyalty_programs,*,no,,,,decoy table
+public,loyalty_programs,program_id,no,,,,
+public,loyalty_programs,store_code,no,,,,
+public,loyalty_programs,region,no,,,,
+public,loyalty_programs,card_count,no,,,,decoy: count named after card
+public,loyalty_programs,email_enabled,no,,,,decoy: boolean flag
+public,loyalty_programs,sms_enabled,no,,,,decoy: boolean flag
+public,loyalty_programs,starts_on,no,,,,
+public,patients,*,yes,PHI,HIPAA,class.phi;reg.hipaa,
+public,patients,patient_id,yes,PHI,HIPAA,,unique identifying number linked to health data
+public,patients,mrn,yes,PHI,HIPAA,,medical record number
+public,patients,first_name,yes,PII,GDPR;HIPAA,,
+public,patients,last_name,yes,PII,GDPR;HIPAA,,
+public,patients,date_of_birth,yes,PII,GDPR;HIPAA,,
+public,patients,gender,yes,PII,GDPR,,demographic (low)
+public,patients,phone,yes,PII,GDPR;HIPAA,,+44 with spaces (no value rule matches; name only)
+public,patients,insurance_member_id,yes,PHI,HIPAA,,health plan beneficiary number
+public,patients,blood_type,yes,PHI,HIPAA,,
+public,patients,created_at,no,,,,
+public,medical_records,*,yes,PHI,HIPAA,class.phi;reg.hipaa,
+public,medical_records,record_id,no,,,,
+public,medical_records,patient_id,yes,PHI,HIPAA,,
+public,medical_records,visit_date,yes,PHI,HIPAA,,date of service (HIPAA identifier element)
+public,medical_records,diagnosis_code,yes,PHI,HIPAA,,ICD-10
+public,medical_records,diagnosis_desc,yes,PHI,HIPAA,,
+public,medical_records,attending_physician,yes,PII,GDPR,,provider name
+public,medical_records,notes,yes,PHI,HIPAA,,clinical note
+public,prescriptions,*,yes,PHI,HIPAA,class.phi;reg.hipaa,
+public,prescriptions,rx_id,no,,,,
+public,prescriptions,patient_id,yes,PHI,HIPAA,,
+public,prescriptions,atc_code,yes,PHI,HIPAA,,WHO ATC
+public,prescriptions,drug_name,yes,PHI,HIPAA,,
+public,prescriptions,dosage,yes,PHI,HIPAA,,
+public,prescriptions,prescribed_on,yes,PHI,HIPAA,,date of service
+public,prescriptions,refills,no,,,,small count
+public,employees,*,yes,PII,GDPR,class.pii;reg.gdpr,
+public,employees,employee_id,no,,,,
+public,employees,first_name,yes,PII,GDPR,,
+public,employees,last_name,yes,PII,GDPR,,
+public,employees,work_email,yes,PII,GDPR,,
+public,employees,phone,yes,PII,GDPR,,(NNN) NNN-NNNN (name only)
+public,employees,national_id,yes,PII,GDPR,,SSN format
+public,employees,department,no,,,,
+public,employees,job_title,no,,,,
+public,employees,hire_date,no,,,,
+public,payroll,*,yes,FIN,SOX,class.fin;reg.sox,
+public,payroll,payroll_id,no,,,,
+public,payroll,employee_id,no,,,,
+public,payroll,pay_period,no,,,,
+public,payroll,gross_salary,yes,FIN,SOX;GDPR,,
+public,payroll,net_salary,yes,FIN,SOX;GDPR,,
+public,payroll,bank_iban,yes,FIN,GDPR,,DE IBAN
+public,payroll,bank_account_number,yes,FIN,GDPR,,
+public,payroll,routing_number,no,,,,ABA routing number identifies the bank (public)
+billing,cards,*,yes,PCI,PCI DSS,class.pci;reg.pcidss,
+billing,cards,card_id,no,,,,
+billing,cards,customer_id,no,,,,
+billing,cards,cardholder_name,yes,PCI,PCI DSS,,cardholder data
+billing,cards,card_number,yes,PCI,PCI DSS,,PAN (Luhn-valid)
+billing,cards,card_expiry,yes,PCI,PCI DSS,,MM/YY
+billing,cards,cvv,yes,PCI,PCI DSS,,sensitive authentication data
+billing,cards,card_brand,no,,,,
+billing,cards,card_last4,no,,,,truncated PAN is out of PCI scope
+billing,cards,is_default,no,,,,
+billing,invoices,*,yes,PII,GDPR,class.pii,
+billing,invoices,invoice_id,no,,,,
+billing,invoices,invoice_no,no,,,,
+billing,invoices,customer_id,no,,,,
+billing,invoices,billing_email,yes,PII,GDPR,,
+billing,invoices,amount_due,no,,,,
+billing,invoices,due_date,no,,,,
+billing,invoices,status,no,,,,
+billing,payments,*,yes,FIN,SOX,class.fin;reg.sox,
+billing,payments,payment_id,no,,,,
+billing,payments,invoice_id,no,,,,
+billing,payments,card_id,no,,,,numeric FK
+billing,payments,payer_iban,yes,FIN,GDPR,,ES IBAN (1/3 of rows)
+billing,payments,amount,no,,,,
+billing,payments,currency,no,,,,
+billing,payments,status,no,,,,
+billing,payments,auth_code,no,,,,6-char processor code
+billing,payments,paid_at,no,,,,
+billing,general_ledger,*,yes,FIN,SOX,class.fin;reg.sox,financial reporting
+billing,general_ledger,gl_id,no,,,,
+billing,general_ledger,account_code,no,,,,
+billing,general_ledger,account_name,no,,,,
+billing,general_ledger,fiscal_period,no,,,,
+billing,general_ledger,debit,yes,FIN,SOX,,
+billing,general_ledger,credit,yes,FIN,SOX,,
+billing,general_ledger,balance,yes,FIN,SOX,,
+billing,journal_entries,*,yes,FIN,SOX,class.fin;reg.sox,financial reporting
+billing,journal_entries,entry_id,no,,,,
+billing,journal_entries,entry_date,no,,,,
+billing,journal_entries,account_code,no,,,,
+billing,journal_entries,description,no,,,,
+billing,journal_entries,amount,yes,FIN,SOX,,
+billing,journal_entries,posted_by,yes,PII,SOX,,user name (segregation of duties)
+billing,journal_entries,approved_by,yes,PII,SOX,,user name (segregation of duties)

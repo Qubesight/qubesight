@@ -1,0 +1,13 @@
+# Docker derleme bağlamı: yerel geliştirme verisi, gizli değerler ve test çıktıları imaja girmemeli.
+data/
+secrets/
+internal/auth/secrets/
+internal/setup/secrets/
+*.test
+*.log
+*.pid
+control-plane
+worker/worker
+setup/setup
+.gocache/
+.gotmp/

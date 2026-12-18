@@ -1,0 +1,73 @@
+# Small single-test file that verifies that the generated (rule-looped) template COMPILES in real Vector and that LEEF parsing is not broken
+# (cmd/control-plane/internal/api/vector_compile_test.go runs it against the configuration generated with sample policies).
+tests:
+  - name: rendered_config_compiles_and_parses_leef
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: "LEEF:1.0|IBM|Guardium|11.0|x|ruleID=1|dbUser=U|src=10.1.1.1|dst=10.2.2.2|dstPort=1521|type=SQL_LANG|error=|sql=SELECT 1 || 2"
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.db_user, "U")
+              assert_eq!(.client_ip, "10.1.1.1")
+              assert_eq!(.server_ip, "10.2.2.2")
+              assert_eq!(.request_type, "DB_SQL")
+              assert_eq!(.sql_query, "SELECT 1 || 2")
+
+  # Ignore rules containing a dollar sign (a MongoDB command, a regular expression ending with a dollar sign) are not treated as an environment variable when the configuration is loaded (escaped with two dollars) and mark the event
+  # with the name of the FIRST matching rule: the line is not dropped in Vector, the worker counts it without writing (qs_raw_ignore; Pipeline -> Flow "raw text rule ignored").
+  # (Note: Vector treats the dollar+name pattern as an environment variable in comment lines too.)
+  - name: ignore_rules_containing_a_dollar_sign_load_and_mark_the_event
+    inputs:
+      - insert_at: apply_policies
+        type: log
+        log_fields:
+          raw_payload: "admin.$$cmd.hello({'hello':1})"
+    outputs:
+      - extract_from: apply_policies
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.qs_raw_ignore, "mongo-heartbeat")
+  - name: a_dollar_anchored_regex_ignore_rule_marks_the_event
+    inputs:
+      - insert_at: apply_policies
+        type: log
+        log_fields:
+          raw_payload: "x $$db y system.users"
+    outputs:
+      - extract_from: apply_policies
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.qs_raw_ignore, "dollar-regex")
+  # If two rules match, the first rule's name is kept (the counter is written to a single rule).
+  - name: the_first_matching_ignore_rule_wins
+    inputs:
+      - insert_at: apply_policies
+        type: log
+        log_fields:
+          raw_payload: "healthcheck ping"
+    outputs:
+      - extract_from: apply_policies
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.qs_raw_ignore, "noise")
+  - name: an_event_matching_no_policy_passes_through
+    inputs:
+      - insert_at: apply_policies
+        type: log
+        log_fields:
+          raw_payload: "something else entirely"
+    outputs:
+      - extract_from: apply_policies
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.raw_payload, "something else entirely")
+              assert!(!exists(.qs_raw_ignore))

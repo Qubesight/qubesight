@@ -1,0 +1,59 @@
+# Go
+bin/
+obj/
+*.test
+# Test run cache/tmp dirs (created by Makefile/verify script to keep build cache writable in sandboxes)
+.gocache/
+.gotmp/
+
+# Node
+node_modules/
+dist/
+.next/
+
+# Data Volumes
+.vector/
+redpanda_data/
+clickhouse_data/
+minio_data/
+
+# Env & Secrets
+.env
+.qs-new-install
+.env.local
+.local-backups/
+secrets/*
+!secrets/.gitkeep
+# Yerel çalıştırma ve testlerin ürettiği gizli dosyalar (SECRETS_DIR varsayılanı ./secrets; çalışma dizinine göre paket dizinlerinde oluşur).
+# DİKKAT: cmd/control-plane/internal/secrets bir Go KAYNAK paketidir, bu yüzden "**/secrets/" gibi genel bir desen KULLANILMAZ.
+/cmd/control-plane/secrets/*
+/cmd/control-plane/internal/auth/secrets/*
+/cmd/control-plane/internal/setup/secrets/*
+
+# OS
+.DS_Store
+.terraform/
+*.tfstate
+*.tfstate.backup
+*.terraform.lock.hcl
+*.bak
+.zcode/
+archive_drop/
+
+
+# Generated executables and local tunnel logs
+/cmd/control-plane/control-plane
+/cmd/control-plane/worker/worker
+/cmd/worker/qubesight-worker
+/cmd/agent/agent
+qubesight-agent
+qubesight-worker
+*.log
+*.pid
+
+# Yedekleme dizini (varsayılan)
+**/data/backups/
+
+
+# test fixtures (real audit output) must be tracked even when named *.log
+!cmd/control-plane/internal/worker/testdata/**

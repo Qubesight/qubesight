@@ -1,0 +1,4 @@
+err=false matches=0
+err=false matches=1
+scan|failed|tg-f | Hassas veri taraması başarısız: Billing | Sensitive data scan failed: Billing | Billing (postgresql, db2.example.test:5432) taraması art arda 3 kez başarısız oldu (kimlik doğrulama): password authentication failed | The scan of Billing (postgresql, db2.example.test:5432) failed 3 times in a row (authentication): password authentication failed
+err=false matches=0

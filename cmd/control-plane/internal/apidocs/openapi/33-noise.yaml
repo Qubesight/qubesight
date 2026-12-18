@@ -1,0 +1,596 @@
+tags:
+  - name: Noise Management
+    description: >-
+      Noise management common to Guardium and QubeSight (Pipeline → Noise management). A proposal (hourly excessive-activity detector or
+      the minute-scale burst detector) or a manual request is applied to the chosen target(s) - `guardium` (tuple group + top-of-policy
+      IGNORE rule + reinstall, only when a Guardium integration exists) and/or `qubesight` ("summarize": while the rule is active the worker
+      keeps the first N rows of every matching SQL pattern per minute and folds the rest of that minute into one summary row whose
+      `event_count` carries the folded count; review-class rows - failed, DDL/DCL/admin, DB_ALERT hits, protected users, sensitive
+      objects, non-SQL request types - are never folded). Triggering is approval (default) or automatic (QubeSight side only, bounded in
+      time). Requires the `policies` capability (available in every edition). Read endpoints are open to admin, analyst, dba and auditor;
+      write endpoints need the `policies:reinstall` action (admin, or analyst/dba with that explicit permission); settings are admin only.
+      Every write is audit-logged.
+
+paths:
+  /api/v1/noise/overview:
+    get:
+      tags: [Noise Management]
+      operationId: noiseOverview
+      summary: Noise management screen data
+      description: >-
+        Settings, available targets (`targets_available`, `default_targets`, `guardium_available`), pending and recent proposals with
+        their targets (`proposal_targets`), Guardium ignore records (only when Guardium is available), QubeSight summarize rules with
+        their summary-row statistics (`summary_rows`, `folded_events`), and the burst detector status.
+      responses:
+        '200':
+          description: Overview.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                properties:
+                  settings:
+                    $ref: '#/components/schemas/GuardiumIgnoreSettings'
+                  targets_available:
+                    type: array
+                    items:
+                      type: string
+                  default_targets:
+                    type: array
+                    items:
+                      type: string
+                  guardium_available:
+                    type: boolean
+                  pending:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/GuardiumIgnoreProposal'
+                  recent:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/GuardiumIgnoreProposal'
+                  rules:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/GuardiumIgnoreRule'
+                  qs_rules:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/NoiseQSRule'
+                  burst:
+                    type: object
+                    additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/GuardiumServiceUnavailable'
+
+  /api/v1/noise/settings:
+    put:
+      tags: [Noise Management]
+      operationId: noiseSettingsUpdate
+      summary: Update noise management settings
+      description: >-
+        Same settings object as `PUT /api/v1/guardium/ignore/settings` (one row shared by both targets), reachable without the Guardium
+        capability. The body is merged over the stored settings (fields left out keep their value). Admin only.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuardiumIgnoreSettings'
+      responses:
+        '200':
+          description: Saved settings.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  settings:
+                    $ref: '#/components/schemas/GuardiumIgnoreSettings'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/GuardiumIgnoreFailure'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/v1/noise/proposals/{id}/apply:
+    parameters:
+      - $ref: '#/components/parameters/GuardiumIgnoreProposalID'
+    post:
+      tags: [Noise Management]
+      operationId: noiseApplyProposal
+      summary: Apply a proposal to Guardium, QubeSight or both
+      description: >-
+        `targets` omitted uses the default targets. Guardium is applied first (crash-safe, rolled back on failure); on success the
+        QubeSight summarize rule is opened (a failure there returns 200 with `warning`). QubeSight-only proposals pass the same review gate
+        (`acknowledge_review` needed when flagged; never from mail). `ttl_days` applies to Guardium, `qs_ttl_hours` to the summarize rule
+        (omitted - setting `qs_default_ttl_hours`; 0 - no expiry).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                targets:
+                  type: array
+                  items:
+                    type: string
+                    enum: [guardium, qubesight]
+                mode:
+                  type: string
+                  enum: [stap_session, sql_session]
+                ttl_days:
+                  type: integer
+                  minimum: 0
+                  nullable: true
+                qs_ttl_hours:
+                  type: integer
+                  minimum: 0
+                  maximum: 2160
+                  nullable: true
+                keep_per_minute:
+                  type: integer
+                  minimum: 1
+                  maximum: 10000
+                  nullable: true
+                note:
+                  type: string
+                acknowledge_review:
+                  type: boolean
+                via:
+                  $ref: '#/components/schemas/GuardiumIgnoreVia'
+      responses:
+        '200':
+          description: Applied.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NoiseApplyResult'
+        '400':
+          $ref: '#/components/responses/GuardiumIgnoreFailure'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/GuardiumIgnoreFailure'
+        '404':
+          $ref: '#/components/responses/GuardiumIgnoreFailure'
+        '409':
+          $ref: '#/components/responses/GuardiumIgnoreFailure'
+        '412':
+          $ref: '#/components/responses/GuardiumIgnoreFailure'
+        '422':
+          $ref: '#/components/responses/GuardiumIgnoreFailure'
+        '429':
+          $ref: '#/components/responses/GuardiumIgnoreFailure'
+        '500':
+          $ref: '#/components/responses/GuardiumIgnoreFailure'
+        '502':
+          $ref: '#/components/responses/GuardiumIgnoreFailure'
+
+  /api/v1/noise/proposals/{id}/decline:
+    parameters:
+      - $ref: '#/components/parameters/GuardiumIgnoreProposalID'
+    post:
+      tags: [Noise Management]
+      operationId: noiseDeclineProposal
+      summary: Decline a proposal (keep monitoring)
+      description: Same as `POST /api/v1/guardium/ignore/proposals/{id}/decline`, reachable without the Guardium capability.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                snooze_days:
+                  type: integer
+                  minimum: 0
+                note:
+                  type: string
+                via:
+                  $ref: '#/components/schemas/GuardiumIgnoreVia'
+      responses:
+        '200':
+          description: Declined.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  proposal:
+                    $ref: '#/components/schemas/GuardiumIgnoreProposal'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/GuardiumIgnoreFailure'
+        '404':
+          $ref: '#/components/responses/GuardiumIgnoreFailure'
+        '409':
+          $ref: '#/components/responses/GuardiumIgnoreFailure'
+
+  /api/v1/noise/manual:
+    post:
+      tags: [Noise Management]
+      operationId: noiseManualRule
+      summary: Create a noise rule by hand
+      description: >-
+        QubeSight only - opens a summarize rule directly (optionally limited to the SQL pattern of `sql_sample`). With `guardium` in
+        `targets` a manual proposal is opened and applied to the chosen targets (the SQL pattern applies to the QubeSight side only).
+        Tuples that need review require `acknowledge_review: true` (412 otherwise).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tuple]
+              properties:
+                tuple:
+                  $ref: '#/components/schemas/GuardiumIgnoreTuple'
+                targets:
+                  type: array
+                  items:
+                    type: string
+                    enum: [guardium, qubesight]
+                sql_sample:
+                  type: string
+                  description: An example statement; every statement with the same pattern (literals ignored) is summarized.
+                keep_per_minute:
+                  type: integer
+                  nullable: true
+                qs_ttl_hours:
+                  type: integer
+                  nullable: true
+                ttl_days:
+                  type: integer
+                  nullable: true
+                mode:
+                  type: string
+                  enum: [stap_session, sql_session]
+                note:
+                  type: string
+                acknowledge_review:
+                  type: boolean
+                via:
+                  $ref: '#/components/schemas/GuardiumIgnoreVia'
+      responses:
+        '200':
+          description: Created / applied.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                properties:
+                  qs_rule:
+                    $ref: '#/components/schemas/NoiseQSRule'
+        '400':
+          $ref: '#/components/responses/GuardiumIgnoreFailure'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/GuardiumIgnoreFailure'
+        '409':
+          $ref: '#/components/responses/GuardiumIgnoreFailure'
+        '412':
+          $ref: '#/components/responses/GuardiumIgnoreFailure'
+        '422':
+          $ref: '#/components/responses/GuardiumIgnoreFailure'
+        '500':
+          $ref: '#/components/responses/GuardiumIgnoreFailure'
+
+  /api/v1/noise/qs-rules:
+    get:
+      tags: [Noise Management]
+      operationId: noiseQSRulesList
+      summary: List QubeSight summarize rules
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Comma-separated filter (active, ended, expired).
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+      responses:
+        '200':
+          description: Rules with summary-row statistics.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  qs_rules:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/NoiseQSRule'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/GuardiumServiceUnavailable'
+
+  /api/v1/noise/qs-rules/{id}/end:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    post:
+      tags: [Noise Management]
+      operationId: noiseQSRuleEnd
+      summary: End a QubeSight summarize rule
+      description: Stops summarizing at once (workers refresh rules within about 20 seconds). Rows already folded stay folded.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note:
+                  type: string
+                via:
+                  $ref: '#/components/schemas/GuardiumIgnoreVia'
+      responses:
+        '200':
+          description: Ended.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  qs_rule:
+                    $ref: '#/components/schemas/NoiseQSRule'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/GuardiumIgnoreFailure'
+        '409':
+          $ref: '#/components/responses/GuardiumIgnoreFailure'
+
+  /api/v1/noise/summaries:
+    get:
+      tags: [Noise Management]
+      operationId: noiseSummaryRows
+      summary: Recent summary rows
+      description: >-
+        The newest QubeSight summary rows of the last 7 days (one row = `event_count` events), with the `qs_summary` metadata (rule, SQL
+        pattern, first/last time, Kafka positions). Optional `rule_id` filter.
+      parameters:
+        - name: rule_id
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+      responses:
+        '200':
+          description: Summary rows.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  summaries:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/GuardiumServiceUnavailable'
+
+  /api/v1/noise/token/preview:
+    get:
+      tags: [Noise Management]
+      operationId: noiseTokenPreview
+      summary: Preview a mail action link (signed in)
+      description: >-
+        Same as `GET /api/v1/guardium/ignore/token/preview` without the Guardium capability; the answer lists the selectable `targets`
+        and `default_targets`.
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Preview (`state` tells whether the link can be used).
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/noise/token/confirm:
+    post:
+      tags: [Noise Management]
+      operationId: noiseTokenConfirm
+      summary: Confirm a mail action link with target choice (signed in)
+      description: Same body and answers as `POST /api/v1/guardium/ignore/token/confirm` (including `targets`), without the Guardium capability.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token:
+                  type: string
+                mode:
+                  type: string
+                  enum: [stap_session, sql_session]
+                ttl_days:
+                  type: integer
+                  minimum: 1
+                  maximum: 90
+                note:
+                  type: string
+                targets:
+                  type: array
+                  items:
+                    type: string
+                    enum: [guardium, qubesight]
+      responses:
+        '200':
+          description: Done, or the token's state.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          $ref: '#/components/responses/GuardiumIgnoreFailure'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/GuardiumIgnoreFailure'
+        '409':
+          $ref: '#/components/responses/GuardiumIgnoreFailure'
+        '502':
+          $ref: '#/components/responses/GuardiumIgnoreFailure'
+
+components:
+  schemas:
+    NoiseQSRule:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        proposal_id:
+          type: string
+        tuple:
+          $ref: '#/components/schemas/GuardiumIgnoreTuple'
+        tuple_key:
+          type: string
+        sql_fp:
+          type: string
+          description: SQL pattern fingerprint; empty means every pattern of the tuple.
+        sql_pattern:
+          type: string
+        keep_per_minute:
+          type: integer
+        trigger:
+          type: string
+          enum: [approval, manual, auto]
+        status:
+          type: string
+          enum: [active, ended, expired]
+        created_by:
+          type: string
+        created_via:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+        ended_at:
+          type: string
+          format: date-time
+          nullable: true
+        ended_by:
+          type: string
+        end_reason:
+          type: string
+          description: manual, expired, burst_over.
+        note:
+          type: string
+        evidence:
+          type: object
+          additionalProperties: true
+        last_seen_burst:
+          type: string
+          format: date-time
+          nullable: true
+        summary_rows:
+          type: integer
+          format: int64
+        folded_events:
+          type: integer
+          format: int64
+          description: Events carried by this rule's summary rows (sum of event_count).
+        last_summary:
+          type: string
+          format: date-time
+          nullable: true
+
+    NoiseApplyResult:
+      type: object
+      properties:
+        proposal:
+          $ref: '#/components/schemas/GuardiumIgnoreProposal'
+        targets:
+          type: array
+          items:
+            type: string
+        rule:
+          $ref: '#/components/schemas/GuardiumIgnoreRule'
+        qs_rule:
+          $ref: '#/components/schemas/NoiseQSRule'
+        log:
+          type: array
+          items:
+            type: string
+        warning:
+          type: string
+        warning_en:
+          type: string

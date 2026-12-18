@@ -1,0 +1,49 @@
+# While the allow list is off (the default) the gate lets every address through; the internal forwarding prefix is still removed (the token does not land in the raw record) and only with the correct token is a
+# line counted as internal forwarding (the worker does not count these lines as a syslog source). cmd/control-plane/internal/api/vector_source_gate_test.go runs it
+# against the "off" configuration generated with token 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.
+tests:
+  - name: any_address_is_parsed_while_the_allowlist_is_off
+    inputs:
+      - insert_at: source_gate
+        type: log
+        log_fields:
+          host: "203.0.113.9"
+          message: "LEEF:1.0|IBM|Guardium|11.0|x|ruleID=1|dbUser=U|src=10.1.1.1|dst=10.2.2.2|dstPort=1521|type=SQL_LANG|sql=SELECT 1"
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.db_user, "U")
+              assert_eq!(.qs_via, "socket")
+              assert!(!exists(.qs_source_allowed))
+
+  - name: the_internal_prefix_is_stripped_and_recognised_while_off
+    inputs:
+      - insert_at: source_gate
+        type: log
+        log_fields:
+          host: "10.89.0.23"
+          message: "QSINT:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef LEEF:1.0|IBM|Guardium|11.0|x|ruleID=1|dbUser=U|src=10.1.1.1|dst=10.2.2.2|dstPort=1521|type=SQL_LANG|sql=SELECT 1"
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.qs_via, "internal")
+              assert!(starts_with(string!(.raw_payload), "LEEF:"))
+
+  - name: a_wrong_token_is_stripped_but_not_trusted_while_off
+    inputs:
+      - insert_at: source_gate
+        type: log
+        log_fields:
+          host: "10.89.0.23"
+          message: "QSINT:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff LEEF:1.0|IBM|Guardium|11.0|x|ruleID=1|dbUser=U|src=10.1.1.1|dst=10.2.2.2|dstPort=1521|type=SQL_LANG|sql=SELECT 1"
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.qs_via, "socket")
+              assert!(starts_with(string!(.raw_payload), "LEEF:"))

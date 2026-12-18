@@ -1,0 +1,244 @@
+# AI jobs (2.0.124; migration 082). Long language-model requests on the embedded local model (CPU, slow) must not depend on one HTTP request.
+tags:
+  - name: AI Jobs
+    description: >-
+      The embedded local model has no total time limit. A request that sends `Prefer: respond-async` to a wrapped endpoint (`POST /api/v1/analysis/ask`,
+      `POST /api/v1/analysis/investigate`, `POST /api/v1/assurance/alerts/{id}/explain`, `POST /api/v1/person-tickets/{id}/assess`) gets the normal
+      answer when it is ready within a few seconds (about 6 s for the local model, 100 s while a large external model is active). Otherwise the
+      response is `202` with `{"job": {...}}` and the caller polls `GET /api/v1/ai/jobs/{id}`. The work continues independent of the request (the
+      browser may close); the result is stored in PostgreSQL, so polling may land on any node. Only the creator or an admin can read, cancel or
+      redirect a job; others get 404. Jobs expire after one day. States: `queued` (with `queue_position`), `waking` (model loading after idle), `warming` (the local model is processing its prompt warm-up after a provider switch, a restart or a new day, which can take a couple of minutes; the job starts when it ends; a job created while the warm-up runs reports `warming` from its first poll), `rule` (the user asked for the rule-based result: the model wait was given up, no model call runs for the job and its queue place is freed; the flow's deterministic result is being prepared),
+      `running`, `done`, `failed`, `cancelled`. Local inferences run through one priority queue per node (interactive before background; at most 24
+      waiting, then `429`). A stopped local server (health check unanswered for about a minute), the admin's wait limit (Settings, Assistant;
+      default unlimited), `cancel` and `rule-now` are the only things that end a local inference.
+
+paths:
+  /api/v1/ai/jobs:
+    get:
+      tags: [AI Jobs]
+      operationId: aiJobsList
+      summary: My recent AI jobs (status only)
+      parameters:
+        - name: kind
+          in: query
+          schema: {type: string}
+      responses:
+        '200':
+          description: "`{jobs: [...]}` newest first, at most 20, without results."
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/ai/jobs/{id}:
+    get:
+      tags: [AI Jobs]
+      operationId: aiJobGet
+      summary: Status and, when finished, the result of one AI job
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: "`{job}`: `state`, `local`, `queue_position`, `elapsed_seconds`, `running_seconds`; when `done` or `failed`, `http_status` and `result` (the body the endpoint would have returned) and `error` / `error_en`."
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Not found, expired, or not yours.
+  /api/v1/ai/jobs/{id}/cancel:
+    post:
+      tags: [AI Jobs]
+      operationId: aiJobCancel
+      summary: Cancel a job (closes the upstream request to the local model and frees its slot)
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: "`{job}`; a job that already finished is returned unchanged."
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Not found, expired, or not yours.
+  /api/v1/ai/jobs/{id}/rule-now:
+    post:
+      tags: [AI Jobs]
+      operationId: aiJobRuleNow
+      summary: Stop waiting for the model and finish with the rule-based result
+      description: >-
+        Ends only the model call; the flow's own deterministic fallback then produces the result (alert explanation, ticket assessment, question
+        plan). Flows without a rule-based result end as failed. The returned job already has the state `rule`. A question that asks "how many" keeps its count intent in the rule-based plan (fast facts path).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: "`{job}`."
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Not found, expired, or not yours.
+  /api/v1/analysis/assistant/local-wait:
+    put:
+      tags: [AI Jobs]
+      operationId: assistantLocalWaitSet
+      summary: Local model wait limit (admin)
+      description: >-
+        Body `{minutes}`: 0 (unlimited, default), 10, 30 or 60. A local inference that runs longer is stopped and the flow uses its rule-based result.
+        Audited as `assistant_local_wait_changed`. The current value is `local_wait_minutes` in `GET /api/v1/analysis/assistant`.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [minutes]
+              properties:
+                minutes: {type: integer, enum: [0, 10, 30, 60]}
+      responses:
+        '200':
+          description: The assistant status.
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          description: Invalid value.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/admin/assistant/jobs:
+    get:
+      tags: [AI Jobs]
+      operationId: assistantJobsList
+      summary: Running AI jobs of the local model (admin)
+      description: >-
+        Every call that holds or waits for the local model's single slot on a node, from the moment it enters the queue until it ends: kind (`question`,
+        `investigate_chat`, `ask`, `investigate`, `alert_explain`, `ticket_assess`, `sens_explain`, `org_preview`, `alert_prefill`, `briefing`, `compliance`,
+        `sensitive_review`, `warmup`, `chat_prefix_warm`, `model_check`, `speed_probe`, `peer`, `background`, `other`), state (`running`, or `waiting` with
+        `position` and `ahead`), who asked (`user`, empty for the system itself; `from_node` and `via` for a request that came from another node), a short
+        `label` (an alarm or ticket number, the person of an Investigate summary) and the times. The running job comes first, then the waiting ones in the order the
+        queue will serve them. `text` is the masked, shortened beginning (60 characters) of a chat question, in the form the audit log keeps it; it is present only
+        for session chat turns and never for a request that came from another node. The product's own upkeep of the model (`warmup`, `chat_prefix_warm`,
+        `model_check`, `speed_probe`) is listed with `stoppable: false`. With `cluster=1` every full node is asked through the node-to-node path with its own
+        3 second timeout; a node that does not answer is returned with `reachable: false` and an error text, never left out. `engine` says where an ordinary question
+        goes on this node (`local`, or `external` while a large model is active: the local slot is then used by the fallback and by background jobs);
+        `local_model` says whether this node has a model file. Administrator only.
+      parameters:
+        - name: cluster
+          in: query
+          schema: {type: string, enum: ['1']}
+          description: "`1`: the jobs of every node of the cluster."
+      responses:
+        '200':
+          description: The jobs per node.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  engine: {type: string, enum: [local, external]}
+                  local_model: {type: boolean}
+                  cluster: {type: boolean}
+                  queue_max: {type: integer}
+                  generated_at: {type: string, format: date-time}
+                  nodes:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        node: {type: string}
+                        self: {type: boolean}
+                        reachable: {type: boolean}
+                        error: {type: string}
+                        error_en: {type: string}
+                        jobs:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              id: {type: string}
+                              node: {type: string}
+                              kind: {type: string}
+                              via: {type: string}
+                              state: {type: string, enum: [running, waiting]}
+                              phase: {type: string}
+                              position: {type: integer}
+                              ahead: {type: integer}
+                              user: {type: string}
+                              from_node: {type: string}
+                              label: {type: string}
+                              text: {type: string}
+                              background: {type: boolean}
+                              routed_to: {type: string}
+                              queued_at: {type: string, format: date-time}
+                              started_at: {type: string, format: date-time}
+                              waited_seconds: {type: integer}
+                              running_seconds: {type: integer}
+                              stoppable: {type: boolean}
+                              no_stop_reason: {type: string}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/admin/assistant/jobs/{id}/stop:
+    post:
+      tags: [AI Jobs]
+      operationId: assistantJobStop
+      summary: Stop a local model job or remove it from the queue (admin)
+      description: >-
+        Body `{node}` (empty = this node): the stop is sent to the node that holds the job. A waiting job leaves the queue at once; a running job has the context of
+        its model request cancelled (the request to the model server closes and the generation is abandoned). The user's turn ends with the fixed text "stopped by an
+        administrator (NAME)", never a timeout text; a request that came from another node is stopped on the node that holds it and the asking node's turn ends with
+        the same text. Background jobs end through their own failure path and are retried by their own schedule (see the 2.0.141 release notes). The upkeep steps
+        (`warmup`, `chat_prefix_warm`, `model_check`, `speed_probe`) cannot be stopped: `409`. Every stop is audited as `assistant_job_stopped` with the job kind, whose job it
+        was, the node and how long it had run. Administrator only.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                node: {type: string}
+      responses:
+        '200':
+          description: "`{stopped: true, result: waiting|running, job: {...}}`."
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: The job or the node was not found (the job may have finished already).
+        '409':
+          description: The job is the product's own upkeep of the model and cannot be stopped.
+        '502':
+          description: The node that holds the job could not be reached; nothing was stopped.

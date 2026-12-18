@@ -1,0 +1,446 @@
+# Orchestration (2.0.139, docs/ORCHESTRATION_AGENTS.md): unified decisions inbox, runs of agents and automations, job agents.
+tags:
+  - name: Orchestration
+    description: >-
+      Assistant -> Orchestration. `decisions` lists every pending decision of the existing sources in one table (agent proposals, automation proposals,
+      assistant change proposals made in chat and through MCP, sensitive-data review, masking suggestions, tickets that need attention, accounts that need
+      mapping). There are no new decision semantics: each row names the actions its own source allows, and a client acts through that source's endpoint
+      under that source's role rule. `runs` lists recent runs of agents and automations. Capability `analytics`; roles admin, analyst, dba, auditor.
+
+paths:
+  /api/v1/agents/decisions:
+    get:
+      tags: [Orchestration]
+      operationId: orchestrationDecisions
+      summary: Unified inbox of pending decisions
+      description: >-
+        Rows `{source, id, what{tr,en}, who, object, count, created_at, expires_at, actions[], bulk, payload_hash, summary, link}`. `actions` is a subset of
+        `approve`, `reject`, `open`: automation proposals are decided with `POST /api/v1/automations/proposals/decide` (bulk within the source; admin, analyst,
+        dba); change proposals made through an MCP key with `POST /api/v1/analysis/mcp/proposals/{id}/decision` (the key owner, console session only); change
+        proposals made in chat are applied only from the chat's confirmation card (`open` links to the assistant); agent proposals with
+        `POST /api/v1/agents/proposals/{id}/decision`. Sources that need context (sensitive review, masking, tickets, needs mapping) are one summary row
+        with a count and a link. All sources are read at the same time, each with a 3-second limit; sources that could not be read in time are named in
+        `failed_sources`; the answer itself does not fail. Optional query `source`
+        keeps one source. Roles: admin, analyst, dba, auditor (`can_act` says whether the caller may approve or reject).
+      parameters:
+        - name: source
+          in: query
+          required: false
+          schema: {type: string, enum: [agent_proposals, automation_proposals, change_proposals, sensitive_review, masking, tickets, needs_mapping]}
+      responses:
+        '200':
+          description: Decisions.
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `analytics` is disabled.
+  /api/v1/agents/runs/stats:
+    get:
+      tags: [Orchestration]
+      operationId: orchestrationRunStats
+      summary: Run counts per agent, automation and flow (SQL aggregates)
+      description: >-
+        Query `days` (an integer 1-30, default 7 when absent; present but not an integer, or out of range: 400). Returns `{days, total, items[{kind (agent|rule|flow), id (the `owner_id` of the runs list: agent, automation or flow id), runs, errors, previews, last_at, last_status}]}`.
+        `runs`, `errors` (result `failed`) and `previews` count the runs started inside the window; previews are counted like the runs list shows them (included, and also reported in `previews`).
+        `last_at` / `last_status` are the LATEST run ever of that item (also outside the window), so an item absent from `items` never ran. `total` is the sum of `runs`. Sources: agent runs, automation runs
+        (only with capability `ai_tickets`, Enterprise) and flow runs. Roles: admin, analyst, dba, auditor.
+      parameters:
+        - {name: days, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 30}}
+      responses:
+        '200':
+          description: Statistics.
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          description: Bad `days`.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `analytics` is disabled.
+  /api/v1/agents/runs:
+    get:
+      tags: [Orchestration]
+      operationId: orchestrationRuns
+      summary: Recent runs of agents and automations
+      description: >-
+        Rows `{kind (agent|rule|flow), run_id, owner_id, name, name_en, trigger (alert_opened|schedule|manual|preview), trigger_ref, result (queued|running|done|
+        failed|cancelled|skipped_budget|skipped_paused), steps, tool_calls, failed_tools (agent runs: tool steps that returned an error; a `done` run with failed_tools > 0 is shown as a warning), tokens, proposals, duration_ms, node, started_at, summary, error, counts}`, newest
+        first. Query: `agent` (agent id: that agent's runs only), `rule` (automation id), `flow` (flow id), `kind`, `id` (with `kind`: ONE item, filtered in SQL, so more than 200 rows of one item are reachable; `kind=agent&id=5` is the same as `agent=5`), `q` (name contains), `result`, `limit` (1-500, default 100; there is no cursor). `id` without `kind` is 400; `agent`, `rule` and `flow` must be numbers (400 otherwise). Flow runs appear only when `kind=flow` or `flow=<id>` is given (they are not mixed into the default list; they read from `flow_runs`, a preview shows as trigger `preview`).
+        Automation runs appear only with capability `ai_tickets`. Roles: admin, analyst, dba, auditor.
+      parameters:
+        - {name: agent, in: query, required: false, schema: {type: integer}}
+        - {name: rule, in: query, required: false, schema: {type: integer}}
+        - {name: flow, in: query, required: false, schema: {type: integer}}
+        - {name: id, in: query, required: false, schema: {type: integer}}
+        - {name: kind, in: query, required: false, schema: {type: string, enum: [agent, rule, flow]}}
+        - {name: q, in: query, required: false, schema: {type: string}}
+        - {name: result, in: query, required: false, schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 500}}
+      responses:
+        '200':
+          description: Runs.
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `analytics` is disabled.
+  /api/v1/agents:
+    get:
+      tags: [Orchestration]
+      operationId: agentsList
+      summary: Job agents, settings, availability and catalogues
+      description: >-
+        Returns `availability` ({available, reason (not_licensed | no_llm | provider_invalid), message{tr,en}, provider, data_policy}), `agents` (each with
+        `today` {runs, proposals, tokens}, `running`, `last_run`, `used_in_flows` [{id, name, name_en}] (flows whose agent step references this agent by `ref`)), `adapters` (the daily briefing and the sensitive-data AI review shown as agents: key,
+        name{tr,en}, enabled, state, last_run_at, link to their own screens), `settings` ({paused, paused_by, paused_at}), `tools` (the assistant's read tools
+        and write tools; `automatic_allowed` marks the automatic allow-list; `roles` lists the read roles that can use the tool, derived from `auth.Decide` on the endpoints the tool calls, e.g. `ask_activity` needs analyst or dba), `limits` (defaults, hard ceilings, max_concurrent_runs), `read_roles`
+        (auditor, analyst, dba; admin is not selectable), `automatic_allow_list` and `alert_kinds`. Agents run only with an active large-model provider (the
+        same condition as chat) and capability `ai_tickets`; the list answers without them and says what is missing. Built-in agents (`alert_triage`,
+        `masking_advisor`) are seeded disabled in preview mode. Capability `analytics`. Roles: admin, analyst, dba, auditor.
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `analytics` is disabled.
+    post:
+      tags: [Orchestration]
+      operationId: agentsCreate
+      summary: Create a job agent (always starts in preview mode)
+      description: >-
+        Body `{name, name_en?, goal, goal_en?, trigger, tools[], limits?, read_role?, enabled?}`. `trigger` is `{"type":"alert_opened","kinds":[...],
+        "min_severity":"medium"}`, `{"type":"schedule","kind":"daily|weekly|monthly","weekdays":[1-7],"month_day":0-31,"hour":0-23,"minute":0-59}` or
+        `{"type":"manual"}`. `tools` is a subset of the assistant's read tools plus zero or more write tools (at least one read tool). Agents also have the
+        agent-only write tool `propose_masking_rules` (2.0.139; not offered to chat or MCP): it proposes DRAFT masking rules for columns listed in
+        `GET /api/v1/assurance/masking/suggestions`; approving creates them through `POST /api/v1/assurance/masking/rules` with status `draft` (admin
+        only); nothing is previewed or applied, and the tool is not on the automatic allow-list. `limits`
+        `{runs_per_hour (6, max 60), steps_per_run (6, max 12), tool_calls_per_run (10, max 30), daily_token_budget (200000, max 2000000)}`; 0 means the
+        default. `read_role` auditor (default), analyst or dba; every selected tool must be usable with it (see `roles` per tool in `GET /api/v1/agents`), otherwise 400 names the tool and the role it needs. The mode is always `preview` on creation. Role: admin (console session; API keys and agent
+        identities are refused). Audited (`agent_created`).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          description: Invalid input (the bilingual error names the field). The body may also carry `model_provider_id` (as in update; `-1` = built-in local model, then no tools; the choice is stored after the agent is created).
+        '409':
+          description: An agent with this name already exists.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled.
+        '503':
+          description: Metadata database unavailable.
+  /api/v1/agents/{id}:
+    get:
+      tags: [Orchestration]
+      operationId: agentsGet
+      summary: One agent with today's counts, its last runs and whether a preview has finished
+      description: >-
+        Returns `{agent, runs (last 10, each with `failed_tools`), has_finished_preview}`; `agent` carries `model_provider_id` (0 = active provider, -1 = the built-in local model), `model_label` ("name · model" that would be used) and `model_missing` (a chosen provider no longer resolves). A preview run in which every tool call failed does not count as a finished preview (automatic mode stays blocked). Roles: admin, analyst, dba, auditor.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: {type: object}
+        '404':
+          description: Unknown agent.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled.
+    put:
+      tags: [Orchestration]
+      operationId: agentsUpdate
+      summary: Change an agent (fields given only), its mode or enabled state
+      description: >-
+        Body as for create plus `mode`, `confirm_automatic` and `model_provider_id` (the id of a configured LLM provider this agent uses instead of the active one; `0` clears the choice; `-1` = the built-in local model, the same value a flow step uses: it has no tool loop, so a request that leaves the agent with tools is 400 with `field: "tools"` (and while it is chosen, setting tools is 400), such an agent needs no read tool, its run is one request to the local model with the job text and trigger data cut to the local budget, the run records `model: QubeSight local model · <model>`, and it runs without an active large-model provider; unknown ids and values below -1 are 400 with `field: "model_provider_id"`; stored in system_settings as `agents.model.<key>`, audited as `agent_model_changed`; at run time an unusable choice falls back to the active provider and the run records a note step). Switching to `automatic` needs a finished preview run (409 with `requires_preview`) and an
+        explicit confirmation (409 with `requires_confirm` and the last preview); then the admin is recorded in `automatic_enabled_by` and named in every
+        automatic apply's audit entry. In automatic mode only the allow-listed write tools (open_person_tickets) are applied without a
+        person, as `system:agent:<key>` with the fixed non-admin role analyst (never admin); rule, delivery and saved-report changes always wait for a person. Role: admin. Audited (`agent_updated`, `agent_mode_changed`, `agent_enabled`,
+        `agent_disabled`).
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          description: Invalid input.
+        '404':
+          description: Unknown agent.
+        '409':
+          description: Automatic mode needs a finished preview or a confirmation.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled.
+    delete:
+      tags: [Orchestration]
+      operationId: agentsDelete
+      summary: Delete a custom agent (built-in agents cannot be deleted)
+      description: >-
+        Its runs and steps are removed with it; proposals it made stay in their table. Role: admin. Audited (`agent_deleted`).
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Deleted.
+          content:
+            application/json:
+              schema: {type: object}
+        '404':
+          description: Unknown agent.
+        '409':
+          description: Built-in agent, or the agent is used by flows (code `used_in_flows`, with `flows[]`; the bilingual `error` and `error_en` name them).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled.
+  /api/v1/agents/{id}/run:
+    post:
+      tags: [Orchestration]
+      operationId: agentsRunNow
+      summary: Run an agent now (manual trigger, in its own mode)
+      description: >-
+        Optional body `{alert_id}` gives the run an alert as trigger data (the run then writes an agent note for that alert). The run is queued and
+        picked up by the background loop within about 15 seconds (at most one run per agent and two agent runs per installation at a time). 409 when
+        agents are unavailable (no large model, not licensed; an agent on the built-in local model needs only the licence) or Orchestration is paused. Roles: admin, analyst, dba (console session). Audited.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '202':
+          description: Queued (`run_id`).
+          content:
+            application/json:
+              schema: {type: object}
+        '404':
+          description: Unknown agent.
+        '409':
+          description: Agents unavailable or paused.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled.
+  /api/v1/agents/{id}/preview:
+    post:
+      tags: [Orchestration]
+      operationId: agentsPreview
+      summary: Run an agent once in preview mode (changes nothing)
+      description: >-
+        Same as run, but the run is in preview mode whatever the agent's mode: write-tool calls are recorded as what it would propose. A finished preview
+        is required before automatic mode. Roles: admin, analyst, dba (console session). Audited.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '202':
+          description: Queued (`run_id`).
+          content:
+            application/json:
+              schema: {type: object}
+        '404':
+          description: Unknown agent.
+        '409':
+          description: Agents unavailable or paused.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled.
+  /api/v1/agents/runs/{run}:
+    get:
+      tags: [Orchestration]
+      operationId: agentsRunDetail
+      summary: One agent run with its steps (masked)
+      description: >-
+        Returns `{run, steps[]}`; a step is `{n, kind (model|tool|proposal|note), tool, args, result, tokens, ms, proposal_id}`. Arguments and results are
+        stored masked with the active provider's data policy (and, unless the policy is open, with e-mail addresses and national id numbers removed);
+        results are truncated to 4,000 characters. The list of an agent's runs is `GET /api/v1/agents/runs?agent={id}`. Roles: admin, analyst, dba, auditor.
+      parameters:
+        - {name: run, in: path, required: true, schema: {type: integer}}
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: {type: object}
+        '404':
+          description: Unknown run.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled.
+  /api/v1/agents/runs/{run}/cancel:
+    post:
+      tags: [Orchestration]
+      operationId: agentsRunCancel
+      summary: Cancel a queued or running agent run
+      description: >-
+        A queued run is cancelled at once; a running run stops before its next model step. Roles: admin, analyst, dba (console session). Audited.
+      parameters:
+        - {name: run, in: path, required: true, schema: {type: integer}}
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: {type: object}
+        '404':
+          description: Unknown run.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled.
+  /api/v1/agents/pause:
+    post:
+      tags: [Orchestration]
+      operationId: agentsPauseAll
+      summary: Pause or resume all of Orchestration (agents and automations)
+      description: >-
+        Body `{paused}`. One switch: sets both the automation and the agent pause. Pausing turns queued agent runs into `skipped_paused` and asks running
+        runs to stop at their next step. Role: admin. Audited (`agents_paused`, `agents_resumed`).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled.
+  /api/v1/agents/proposals/{id}/decision:
+    post:
+      tags: [Orchestration]
+      operationId: agentsProposalDecision
+      summary: Approve (apply) or reject a change an agent proposed
+      description: >-
+        Body `{action: apply|cancel, payload_hash}` (the hash of the content the person saw). An agent never approves: API-key sessions and agent identities
+        are refused. Any user whose role passes the change's own role decision may decide (an auditor cannot); the change is applied with the approver's
+        identity and audited with the agent, the run and the approver. Agent proposals expire after 7 days. A `propose_masking_rules` proposal
+        (draft masking rules) can be approved by an admin only (403 otherwise; the proposal stays pending). Roles: admin, analyst, dba.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Applied or cancelled.
+          content:
+            application/json:
+              schema: {type: object}
+        '404':
+          description: Unknown proposal.
+        '409':
+          description: Not pending, expired, content changed or not applied.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled.
+  /api/v1/agents/alert-notes:
+    get:
+      tags: [Orchestration]
+      operationId: agentsAlertNotes
+      summary: Agent notes written for an alert
+      description: >-
+        Query `alert` (alert id). Returns `notes[]` `{id, alert_id, run_id, agent_key, agent_name, agent_name_en, text_tr, text_en, created_at}`, newest first; a note is
+        written in the installation's notification language (the other language field is empty) and is not translated; the UI tags it with its
+        language when that differs from the UI language. `agent_name_en` is the agent's English name when it has one. Roles: admin, analyst, dba, auditor.
+      parameters:
+        - {name: alert, in: query, required: true, schema: {type: integer}}
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          description: Missing alert id.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `analytics` is disabled.

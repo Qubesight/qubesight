@@ -1,0 +1,867 @@
+tags:
+  - name: Compliance report
+    description: |
+      Denetim → Uyum raporu (2.0.119; Enterprise, capability `audit_export`; 501 in Community). A mapping aid, not legal advice or a
+      certification: for six frameworks (PCI DSS 4.0, GDPR, SOX ITGC, HIPAA, ISO/IEC 27001:2022, KVKK) the catalogue lists the controls that
+      database activity can support. Each control maps to one evidence report (an existing built-in audit report template plus its filters;
+      the event count is the same count the report screen shows) and one exception definition (report filter, change without an approved
+      change record, unresolved alert, silent source, or a day of the period not covered by stored data). A control the platform cannot
+      evidence says so (`not_evidenced`) instead of passing.
+
+      A run is a background job: progress (step, done/total) is stored in PostgreSQL and visible from every node, it can be cancelled, and a
+      count that does not finish in time marks only that control `review` (the run is `partial`). Only one run is active at a time (409).
+      Status is decided by rules, never by the language model: `not_evidenced` (no evidence definition, the needed configuration is missing,
+      the capability is not active or no events are stored for the period; the note says why and what to do), `review` (only when a person
+      must decide: an exception exists or a query did not complete; the note gives the reason), `no_events` (the capability is active but no
+      matching event happened in the period; not a failure, counted with `evidenced` in the percentage), `evidenced` (evidence found, no
+      exception). Evidence is either a built-in audit report (database activity) or QubeSight's own record (`platform`: the admin audit log,
+      its chain verification, alerts, applied masking rules; `link` is the screen that shows it). The executive summary is written by
+      the assistant from the computed counts only and every number in it is checked against the result set; otherwise (no assistant, no
+      answer, an invented number) the deterministic summary is used and the result says so (`summary.source`, `summary.note`).
+
+      The stored result JSON is returned byte for byte; `result_sha256` is its SHA-256 and is printed in the PDF appendix. The PDF is
+      portrait A4 and is stored in PostgreSQL; the last N finished runs are kept (setting `keep_runs`, default 20). The preview endpoint
+      returns the page model the PDF is drawn from, so the screen shows the same pages and numbers. Samples carry no raw SQL text.
+      Start, cancel, download and delete are audited (`compliance_report_start`, `compliance_report_cancel`, `compliance_report_download`,
+      `compliance_report_delete`, `compliance_report_settings_update`; the finished run writes `compliance_report_finished`).
+paths:
+  /api/v1/assurance/compliance/frameworks:
+    get:
+      tags: [Compliance report]
+      operationId: complianceFrameworks
+      summary: Control catalogue with evidence report and exception definition per control
+      description: Roles admin, auditor. Texts are Turkish and English; `legal` is the note to show next to the controls.
+      responses:
+        '200':
+          description: Catalogue.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ComplianceCatalog'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/assurance/compliance/sources:
+    get:
+      tags: [Compliance report]
+      operationId: complianceSources
+      summary: Sources that sent events in the last 30 days (scope picker)
+      description: Roles admin, auditor. At most 300, by event count. A selected source limits the report filters (`server_ip`) and the coverage.
+      responses:
+        '200':
+          description: Sources.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: {type: string}
+                        engine: {type: string}
+                        events: {type: integer, format: int64}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/assurance/compliance/settings:
+    get:
+      tags: [Compliance report]
+      operationId: complianceSettings
+      summary: How many finished runs (with their PDFs) are kept
+      description: Roles admin, auditor.
+      responses:
+        '200':
+          description: Settings.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ComplianceSettings'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags: [Compliance report]
+      operationId: complianceSaveSettings
+      summary: Set how many finished runs are kept and the evidence bundle's row limit per file (admin)
+      description: keep_runs 1–200 (older finished runs, with their bundles, are deleted at once). Side effects — `compliance_report_settings_update` self-audit record.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                keep_runs: {type: integer, minimum: 1, maximum: 200}
+                bundle_max_rows: {type: integer, minimum: 1, maximum: 1000000, description: Row limit per exception/events file of the evidence bundle (default 100000). Alone it changes only this limit.}
+      responses:
+        '200':
+          description: Stored.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ComplianceSettings'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/assurance/compliance/runs:
+    get:
+      tags: [Compliance report]
+      operationId: complianceRuns
+      summary: Past and running runs, newest first
+      description: Roles admin, auditor. Runs that stopped reporting progress for 3 minutes (node restart) are marked `failed` first.
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200}}
+      responses:
+        '200':
+          description: Runs.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/ComplianceRun'}}
+                  keep_runs: {type: integer}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Compliance report]
+      operationId: complianceStartRun
+      summary: Start a compliance run (admin, auditor)
+      description: |
+        `frameworks` (empty = all six), the period (`days` 1–400, default 30, or `from` + `to` as YYYY-MM-DD / RFC 3339), optional `servers`
+        (scope, at most 200), `lang` (`tr` or `en`: language of the PDF and the summary), `organization` (cover; default from the
+        `organization_name` setting), `ai` (default true: try the assistant for the summary). 409 while another run is active.
+        Side effects — `compliance_report_start` self-audit record.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                frameworks: {type: array, items: {type: string, enum: [pci, gdpr, sox, hipaa, iso, kvkk]}}
+                days: {type: integer, minimum: 1, maximum: 400}
+                from: {type: string}
+                to: {type: string}
+                servers: {type: array, items: {type: string}, maxItems: 200}
+                lang: {type: string, enum: [tr, en]}
+                organization: {type: string, maxLength: 120}
+                ai: {type: boolean}
+                include_events: {type: boolean, description: Also write events.csv per control into the evidence bundle (off by default; can be large).}
+                time_zone: {type: string, description: "IANA time zone of the period (default: the display time zone in Settings). Date-only from/to are the day boundaries of this zone; the PDF, the delivery mail and the UI show the period in it."}
+      responses:
+        '201':
+          description: The run (status `running`).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ComplianceRun'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/assurance/compliance/runs/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+    get:
+      tags: [Compliance report]
+      operationId: complianceRun
+      summary: Run status and progress
+      description: |
+        Roles admin, auditor. `step` is one of `sources`, `evidence` (done/total controls), `summary`, `pdf`, `save`, `done`.
+      responses:
+        '200':
+          description: The run.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ComplianceRun'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Compliance report]
+      operationId: complianceDeleteRun
+      summary: Delete a finished run and its PDF (admin)
+      description: A running run cannot be deleted (cancel it first; 404). Side effects — `compliance_report_delete` self-audit record.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Deleted.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: {type: boolean}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/assurance/compliance/runs/{id}/cancel:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+    post:
+      tags: [Compliance report]
+      operationId: complianceCancelRun
+      summary: Cancel a running run (starter or admin)
+      description: The run may be on another node; the flag is read within 10 seconds there. Side effects — `compliance_report_cancel` self-audit record.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Cancel requested (`cancelled` false when the run was not running).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cancelled: {type: boolean}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/assurance/compliance/runs/{id}/rule-summary:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+    post:
+      tags: [Compliance report]
+      operationId: complianceRunRuleSummary
+      summary: Stop waiting for the model and finish the run with the rule-based summary (starter or admin)
+      description: >-
+        The executive summary on the embedded local model has no time limit (it can be slow on CPU). This ends only the model call; the run
+        continues and completes with the deterministic summary. The run may be on another node; the flag is read within 10 seconds there.
+        Side effects — `compliance_report_rule_summary` self-audit record.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Requested (`requested` false when the run was not running).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  requested: {type: boolean}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/assurance/compliance/runs/{id}/result:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+    get:
+      tags: [Compliance report]
+      operationId: complianceRunResult
+      summary: Result JSON of a finished run, byte for byte
+      description: Roles admin, auditor. `sha256sum` of the body equals `result_sha256`. 404 until the run is done.
+      responses:
+        '200':
+          description: The result document.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ComplianceResult'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/assurance/compliance/runs/{id}/pages:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+    get:
+      tags: [Compliance report]
+      operationId: complianceRunPages
+      summary: Page model the PDF is drawn from (screen preview)
+      description: |
+        Roles admin, auditor. A4 portrait, 595 × 842 points. Each page is a list of drawing operations: `t` text (x, y = baseline, s,
+        sz, b bold, c rgb 0..1, al `r` = right aligned at x), `r` filled rectangle, `l` line. Computed from the stored result, so the
+        pages match the PDF.
+      responses:
+        '200':
+          description: Page model.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CompliancePages'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/assurance/compliance/runs/{id}/pdf:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+    get:
+      tags: [Compliance report]
+      operationId: complianceRunPDF
+      summary: Download the PDF
+      description: Roles admin, auditor. Side effects — `compliance_report_download` self-audit record (bytes, digests).
+      responses:
+        '200':
+          description: PDF (attachment).
+          content:
+            application/pdf:
+              schema: {type: string, format: binary}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/assurance/compliance/runs/{id}/events:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+    get:
+      tags: [Compliance report]
+      operationId: complianceRunEvents
+      summary: Download ALL events behind the report (ZIP, one CSV per evidence) or one control's events (CSV)
+      description: >-
+        Roles admin, auditor. Without parameters: a ZIP with one CSV per evidence (`events/<framework>_<control>__<report>.csv`; controls that share
+        the same report and filters share one file) and a last entry `manifest.csv` (framework, control, control title, report, filters, period_from,
+        period_to, file, rows, run_count, counts_equal, sha256, truncated, row_cap, note). With `framework` and `control` (the control key as in the
+        result, for example `Art.30` or `Md.12/3#gap`): that control's events as one CSV. The rows are exactly the rows the control's count refers to:
+        the same report, filters and period as the run (end exclusive), read LIVE and streamed in pages of 10,000 — nothing is collected in memory.
+        Cap: 1,000,000 rows per file; a file that reaches it (or fails part way) says `truncated = yes` in the manifest. Because the query is live,
+        `rows` can differ from `run_count` when data arrived late or was removed by retention (`counts_equal`). Controls that are excluded, have no
+        evidence definition or whose evidence is a single verification result (audit-log integrity) produce no file and are listed with the reason.
+        At most two exports run at once per node (429 otherwise). Side effects — `compliance_events_download` self-audit record (scope, files,
+        rows, truncated and failed files, period; for one control also its SHA-256).
+      parameters:
+        - {name: framework, in: query, required: false, schema: {type: string}, description: Framework id (with `control`).}
+        - {name: control, in: query, required: false, schema: {type: string}, description: Control key (with `framework`).}
+      responses:
+        '200':
+          description: ZIP (all) or CSV (one control), attachment.
+          content:
+            application/zip:
+              schema: {type: string, format: binary}
+            text/csv:
+              schema: {type: string}
+        '400':
+          description: framework and control must be given together.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          description: Other exports are in progress.
+  /api/v1/assurance/compliance/runs/{id}/bundle:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+    get:
+      tags: [Compliance report]
+      operationId: complianceRunBundle
+      summary: Download the evidence bundle (ZIP, streamed from the run's own snapshot)
+      description: >-
+        Roles admin, auditor. The ZIP holds `report.pdf`, `result.json`, `manifest.json`, `README.txt` (Turkish and English) and, per control,
+        `controls/<framework>/<control>/exceptions.csv` with ALL exception rows (and `events.csv` when the run asked for it). For alert controls with person tickets (Enterprise) it also holds `controls/<framework>/<control>/tickets.jsonl`: one line per ticket linked to an alert of the control's categories and opened in the period, with its conversation (sent question / follow-up / escalation and the person's replies: kind, direction, author, time, text). SQL in the event list is masked by the ticket-mail data policy (`sql_policy`: open, smart or strict) exactly as mailed; internal notes and reminders are not included. Its row count equals the control's `follow_up.tickets` (the PDF prints the first 10 conversations per control). The files were
+        produced when the run finished, with the run's own period and filters, so a file's row count equals the control's exception count in
+        the PDF unless the file was cut at the row limit (`truncated`, recorded as N of M in the manifest and the PDF). SQL text is written as
+        stored (any recording-time masking is already in effect). The response header `X-Manifest-SHA256` is the SHA-256 of `manifest.json`;
+        the PDF's own hash is `pdf_sha256` in the manifest. Side effects — `compliance_bundle_download` self-audit record (manifest digest,
+        file count, snapshot or live). 404 when the run has no bundle.
+      responses:
+        '200':
+          description: ZIP (attachment).
+          headers:
+            X-Manifest-SHA256: {schema: {type: string}}
+          content:
+            application/zip:
+              schema: {type: string, format: binary}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [Compliance report]
+      operationId: complianceRunBundleGenerate
+      summary: Generate the bundle now for an older run that has no snapshot (live query, clearly labelled)
+      description: >-
+        Roles admin, auditor. For a finished run that has no bundle the files are produced NOW by live queries with the run's period and filters;
+        the bundle is marked `live` (manifest `snapshot` false, README warning) because the data may have changed since the run, so row counts can
+        differ from the PDF. Runs in the background (`bundle.state` generating, then ready or failed). 409 when a bundle exists or the run is not finished.
+        Side effects — `compliance_bundle_generate_live` self-audit record.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                include_events: {type: boolean, description: Also write events.csv per control (large; default false).}
+      responses:
+        '202':
+          description: Accepted.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  state: {type: string}
+                  live: {type: boolean}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: A bundle already exists or the run is not finished.
+  /api/v1/assurance/compliance/runs/{id}/bundle/file:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+      - {name: path, in: query, required: true, description: 'Path inside the bundle, `controls/...` only.', schema: {type: string}}
+    get:
+      tags: [Compliance report]
+      operationId: complianceRunBundleFile
+      summary: Download one exception or event CSV of the bundle ("download rows" on a control)
+      description: Roles admin, auditor. `X-File-SHA256` is the digest recorded in the manifest. Side effects — `compliance_evidence_file_download` self-audit record.
+      responses:
+        '200':
+          description: CSV (attachment, UTF-8 with BOM).
+          content:
+            text/csv:
+              schema: {type: string}
+        '400':
+          description: Not a `controls/` path.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/assurance/compliance/runs/{id}/notes:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+    get:
+      tags: [Compliance report]
+      operationId: complianceRunNotes
+      summary: Reviewer notes of a run (per control)
+      description: Roles admin, auditor. A note never changes the computed status or numbers.
+      responses:
+        '200':
+          description: Notes.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/ComplianceNote'}}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Compliance report]
+      operationId: complianceRunNoteSet
+      summary: Set or clear the reviewer note of one control in a run
+      description: Roles admin, auditor. An empty note clears it. Side effects — `compliance_run_note` self-audit record.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ComplianceNote'}
+      responses:
+        '200':
+          description: All notes of the run.
+        '400':
+          description: Unknown control or note too long.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/assurance/compliance/overrides:
+    get:
+      tags: [Compliance report]
+      operationId: complianceOverrides
+      summary: Stored control customizations
+      description: Roles admin, auditor.
+      responses:
+        '200':
+          description: Customizations.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/ComplianceOverride'}}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags: [Compliance report]
+      operationId: complianceOverrideSet
+      summary: Customize one control (admin)
+      description: >-
+        Admin only. One record per framework and stable control key. Replace the evidence report and/or the exception report by another report,
+        add filters, exclude the control (reason required) or set its status manually (note required). All-empty input resets the control. Each run
+        merges these over the built-in definition when it starts and records what was applied in the control result (inside the result hash); the PDF and the
+        bundle manifest print every deviation. A manual status never hides the computed numbers. Side effects — `compliance_control_override_set`
+        self-audit record (previous and new value).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ComplianceOverride'}
+      responses:
+        '200':
+          description: Saved (or reset).
+        '400':
+          description: Unknown control, missing reason or note, unknown report, bad filter.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    delete:
+      tags: [Compliance report]
+      operationId: complianceOverrideReset
+      summary: Reset one control, or a whole framework, to the defaults (admin)
+      description: Admin only. Side effects — `compliance_control_override_reset` self-audit record.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - {name: framework, in: query, required: true, schema: {type: string}}
+        - {name: control, in: query, required: false, description: Stable control key; omitted = every control of the framework., schema: {type: string}}
+      responses:
+        '200':
+          description: Removed count.
+        '400':
+          description: Unknown framework or control.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/assurance/compliance/overrides/copy:
+    post:
+      tags: [Compliance report]
+      operationId: complianceOverrideCopyReport
+      summary: Make an editable copy of a report for a control (admin)
+      description: >-
+        Admin only. Copies the report definition under a new name ("<report> (compliance <framework> <control>)") so it can be edited in the normal
+        report editor and then chosen as the control's evidence or exception report. The original is never changed. The copy carries the control's own effective filters (sensitive-data group, command class, privileged-user exception) as its saved filters, so using it in place of the default does not widen or narrow the control; body field `kind` (`evidence`, default, or `exception`) picks which role's filters are baked in. Side effects — `compliance_report_copy` self-audit record.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [report, framework, control]
+              properties:
+                report: {type: string}
+                framework: {type: string}
+                control: {type: string}
+      responses:
+        '200':
+          description: The copy's name.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name: {type: string}
+        '400':
+          description: Unknown report, framework or control.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+components:
+  schemas:
+    ComplianceCatalog:
+      type: object
+      properties:
+        catalog_version: {type: string}
+        frameworks:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: string}
+              name_tr: {type: string}
+              name_en: {type: string}
+              controls:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: {type: string}
+                    key: {type: string, description: 'Stable control key within the framework (the id, or id#sub where the standard repeats an id, e.g. Md.12/3#retention).'}
+                    sub_tr: {type: string}
+                    sub_en: {type: string}
+                    override: {$ref: '#/components/schemas/ComplianceOverride'}
+                    title_tr: {type: string}
+                    title_en: {type: string}
+                    report_tr: {type: string}
+                    report_en: {type: string}
+                    exception_tr: {type: string}
+                    exception_en: {type: string}
+                    evidenced: {type: boolean, description: False when the platform cannot evidence the control (then `note_*` says why).}
+                    note_tr: {type: string}
+                    note_en: {type: string}
+        legal:
+          type: object
+          properties:
+            tr: {type: string}
+            en: {type: string}
+        keep_runs: {type: integer}
+        bundle_max_rows: {type: integer, description: Row limit per exception/events file in the evidence bundle (default 100000).}
+        organization: {type: string}
+        default_days: {type: integer}
+        max_days: {type: integer}
+    ComplianceSettings:
+      type: object
+      properties:
+        keep_runs: {type: integer}
+        max_keep_runs: {type: integer}
+        bundle_max_rows: {type: integer}
+        max_bundle_max_rows: {type: integer}
+    ComplianceNote:
+      type: object
+      properties:
+        framework: {type: string}
+        control: {type: string, description: Stable control key.}
+        note: {type: string, maxLength: 1000}
+        by: {type: string}
+        at: {type: string, format: date-time}
+    ComplianceOverride:
+      type: object
+      properties:
+        framework: {type: string}
+        control: {type: string, description: Stable control key.}
+        evidence_report: {type: string, description: Replacement evidence report (Turkish name = id).}
+        evidence_report_en: {type: string}
+        evidence_params: {type: array, items: {$ref: '#/components/schemas/ComplianceKV'}}
+        exception_report: {type: string}
+        exception_report_en: {type: string}
+        exception_params: {type: array, items: {$ref: '#/components/schemas/ComplianceKV'}}
+        extra_filters: {type: array, items: {$ref: '#/components/schemas/ComplianceKV'}}
+        excluded: {type: boolean}
+        exclude_reason: {type: string}
+        status_override: {type: string, enum: [evidenced, no_events, review, not_evidenced]}
+        status_note: {type: string}
+        updated_by: {type: string}
+        updated_at: {type: string, format: date-time}
+    ComplianceKV:
+      type: object
+      properties:
+        k: {type: string}
+        v: {type: string}
+    ComplianceBundle:
+      type: object
+      description: Evidence bundle summary of a run (absent on older runs that have none).
+      properties:
+        state: {type: string, enum: [generating, ready, failed]}
+        live: {type: boolean, description: True when produced after the run by a live query (may differ from the PDF).}
+        include_events: {type: boolean}
+        max_rows: {type: integer}
+        files: {type: integer}
+        truncated_files: {type: integer}
+        bytes: {type: integer, format: int64, description: Sum of the stored (compressed) files, close to the ZIP size.}
+        manifest_sha256: {type: string}
+        created_by: {type: string}
+        created_at: {type: string, format: date-time}
+        error: {type: string}
+        error_en: {type: string}
+    ComplianceRun:
+      type: object
+      properties:
+        id: {type: integer, format: int64}
+        created_by: {type: string}
+        created_at: {type: string, format: date-time}
+        finished_at: {type: string, format: date-time, nullable: true}
+        status: {type: string, enum: [running, done, failed, cancelled]}
+        step: {type: string, enum: [sources, evidence, bundle, summary, pdf, save, done]}
+        progress_done: {type: integer}
+        progress_total: {type: integer}
+        cancel_requested: {type: boolean}
+        params: {$ref: '#/components/schemas/ComplianceParams'}
+        result_sha256: {type: string}
+        pdf_sha256: {type: string}
+        pdf_pages: {type: integer}
+        pdf_bytes: {type: integer}
+        summary_source: {type: string, enum: [ai, rule]}
+        bundle: {$ref: '#/components/schemas/ComplianceBundle'}
+        error: {type: string}
+        error_en: {type: string}
+        totals:
+          type: object
+          description: Control counts of a finished run and the percentage per framework.
+          properties:
+            controls: {type: integer}
+            evidenced: {type: integer}
+            no_events: {type: integer, description: Controls recorded but without events in the period (capability active).}
+            review: {type: integer}
+            not_evidenced: {type: integer}
+            excluded: {type: integer, description: Controls excluded by the administrator with a recorded reason (not in the percentage denominator).}
+            exceptions: {type: integer, format: int64}
+            percent: {type: object, additionalProperties: {type: integer}}
+    ComplianceParams:
+      type: object
+      properties:
+        frameworks: {type: array, items: {type: string}}
+        from: {type: string, format: date-time}
+        to: {type: string, format: date-time}
+        servers: {type: array, items: {type: string}}
+        lang: {type: string}
+        organization: {type: string}
+        ai: {type: boolean}
+        include_events: {type: boolean}
+        max_rows: {type: integer}
+        time_zone: {type: string, description: IANA time zone in which the period is shown (first day – last included day). Absent on older runs (UTC).}
+    ComplianceResult:
+      type: object
+      description: |
+        The stored result. Catalogue text is copied into it at run time, so a later catalogue change does not alter a past report. Every
+        control carries its status, counts, the evidence report name with the filters (the report screen opens with the same filters),
+        the exception definition, up to 5 samples and, where relevant, a note.
+      properties:
+        catalog_version: {type: string}
+        product_version: {type: string}
+        generated_at: {type: string, format: date-time}
+        generated_by: {type: string}
+        organization: {type: string}
+        params: {$ref: '#/components/schemas/ComplianceParams'}
+        frameworks:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: string}
+              name_tr: {type: string}
+              name_en: {type: string}
+              evidenced: {type: integer}
+              no_events: {type: integer}
+              review: {type: integer}
+              not_evidenced: {type: integer}
+              exceptions: {type: integer, format: int64}
+              percent: {type: integer, description: Controls evidenced without exceptions, plus those recorded with no events in the period, as a share of all controls of the framework.}
+              controls:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: {type: string}
+                    title_tr: {type: string}
+                    title_en: {type: string}
+                    report_tr: {type: string}
+                    report_en: {type: string}
+                    report_params: {type: array, items: {type: object, properties: {k: {type: string}, v: {type: string}}}}
+                    exception_kind: {type: string, enum: [none, report, unapproved_changes, open_alerts, silent_sources, retention_gap, integrity, masking_drift]}
+                    platform: {type: string, description: Set when the evidence is QubeSight's own record (admin_audit, audit_integrity, alerts_activity, alerts_platform, masking_rules) instead of a built-in report.}
+                    link: {type: string, description: Screen path that shows the platform evidence.}
+                    link_dated: {type: boolean}
+                    exception_tr: {type: string}
+                    exception_en: {type: string}
+                    exception_report: {type: string}
+                    exception_params: {type: array, items: {type: object, properties: {k: {type: string}, v: {type: string}}}}
+                    events: {type: integer, format: int64}
+                    events_exact: {type: boolean}
+                    exceptions: {type: integer, format: int64}
+                    samples: {type: array, items: {type: object, properties: {time: {type: string}, who: {type: string}, what: {type: string}}}}
+                    status: {type: string, enum: [evidenced, no_events, review, not_evidenced, excluded]}
+                    note: {type: object, properties: {tr: {type: string}, en: {type: string}}}
+                    err: {type: string}
+        totals:
+          type: object
+          properties:
+            controls: {type: integer}
+            evidenced: {type: integer}
+            no_events: {type: integer}
+            review: {type: integer}
+            not_evidenced: {type: integer}
+            exceptions: {type: integer, format: int64}
+        coverage:
+          type: object
+          properties:
+            sources: {type: array, items: {type: object, properties: {name: {type: string}, engine: {type: string}, events: {type: integer, format: int64}, silent: {type: boolean}, silent_minutes: {type: integer, format: int64}}}}
+            sources_total: {type: integer}
+            sources_silent: {type: integer}
+            sources_shown: {type: integer}
+            total_events: {type: integer, format: int64}
+            first_event: {type: string, format: date-time}
+            gap_days: {type: integer}
+            change_reconciliation: {type: boolean}
+            scoped: {type: boolean}
+            health_available: {type: boolean}
+        summary:
+          type: object
+          properties:
+            text: {type: string}
+            findings: {type: array, items: {type: string}}
+            source: {type: string, enum: [ai, rule]}
+            note: {type: string, description: Why the rule-based summary is shown (assistant unavailable, or its text was dropped for an invented number).}
+            model: {type: string}
+        partial: {type: boolean}
+    CompliancePages:
+      type: object
+      properties:
+        width: {type: number}
+        height: {type: number}
+        result_sha256: {type: string}
+        doc:
+          type: object
+          properties:
+            title: {type: string}
+            pages:
+              type: array
+              items:
+                type: object
+                properties:
+                  ops:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        t: {type: string, enum: [t, r, l]}
+                        x: {type: number}
+                        y: {type: number}
+                        w: {type: number}
+                        h: {type: number}
+                        x2: {type: number}
+                        y2: {type: number}
+                        s: {type: string}
+                        sz: {type: number}
+                        b: {type: boolean}
+                        c: {type: array, items: {type: number}, minItems: 3, maxItems: 3}
+                        al: {type: string}
+                        lw: {type: number}

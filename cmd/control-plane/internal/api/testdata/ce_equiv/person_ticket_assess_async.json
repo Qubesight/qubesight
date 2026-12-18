@@ -1,0 +1,22 @@
+501
+{
+  "capability": "ai_tickets",
+  "error": "capability_disabled",
+  "message": "Enterprise özelliği: bu kurulumda kullanılamıyor",
+  "message_en": "Enterprise feature: not available in this installation"
+}
+501
+{
+  "capability": "ai_tickets",
+  "error": "capability_disabled",
+  "message": "Enterprise özelliği: bu kurulumda kullanılamıyor",
+  "message_en": "Enterprise feature: not available in this installation"
+}
+401
+{
+  "error": "unauthorized",
+  "message": "Authentication required",
+  "message_en": "Authentication required",
+  "message_tr": "Kimlik doğrulama gerekli"
+}
+ai_jobs rows left behind: 0

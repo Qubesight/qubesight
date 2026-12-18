@@ -1,0 +1,430 @@
+# Automations (2.0.124, Enterprise capability `ai_tickets`): rule -> sensitive-table activity -> change-record check -> person ticket by mail -> record everything.
+# Package: internal/automation. Tickets opened by a rule are ordinary person tickets with origin `automation` (origin_ref `<rule id>:<period>`).
+tags:
+  - name: Automations
+    description: >-
+      Orchestration -> Automations. A rule watches activity (DML, DDL, DCL; SELECT optional) on tables of the sensitive-data groups, asks the change-record
+      matcher whether an approved record covers it, and for the rest finds the person (account directory, LDAP, database source; DB user then OS user) and
+      opens ONE person ticket per person per rule per period. Modes: `preview` (records what it would do, sends nothing; default), `approval` (proposes unsent
+      tickets that a person approves), `automatic` (sends). Everything is recorded as runs and items. Requires the capabilities of its parts: person tickets
+      (`ai_tickets`); without an enabled change-record source (ServiceNow, Jira, REST, CSV) or without change reconciliation the rule still works and says so.
+      Roles: read admin, analyst, dba, auditor; preview and approvals admin, analyst, dba; create, update, delete and the kill switch admin.
+      Second kind (2.0.139) `alert_intent` ("intent mail", docs/ALERT_INTENT_MAIL.md): a new alert of a selected kind at or above a severity floor whose evidence
+      names a database/OS account is resolved to the real person with the same identity mapping (directory, LDAP, name rule) and a person ticket is opened with
+      the ticket's own question mail (event list, ticket-mail SQL policy, reply link). Created in `approval` mode (proposals appear under Orchestration ->
+      Decisions); `automatic` needs a preview run and an explicit admin confirmation as for every automation. Guards: one open ticket per person per alert
+      fingerprint (origin_ref `<rule id>:fp<hash>`; a re-fired alert appends evidence, no second mail), no re-ask of the same person and fingerprint for
+      `refire_days`, per-person daily cap counted over all intent rules, per-rule daily cap and an installation-wide ceiling of 200 per day, optional quiet
+      hours (deferred, retried), platform alert kinds (health_*, source_*, archive, backup, automation/agent failures) are refused in the config and skipped at
+      run time, unmapped accounts go to needs-mapping and are never mailed to a guessed or fallback address. The alert is never closed by an answer.
+
+paths:
+  /api/v1/automations:
+    get:
+      tags: [Automations]
+      operationId: automationsList
+      summary: "List automations with today's counts, kill-switch state and what is missing"
+      description: >-
+        Returns `rules` (each with `today`: covered, tickets, proposed, unresolved, capped activity counts since 00:00 UTC, `waiting` = items held back by a cap and still retried, and `last_run`), `paused` (+`paused_by`, `paused_at`), `mail_configured`, `changes_available` (an enabled change-record source exists and change reconciliation is licensed), `change_sources` (the source kinds the product supports: csv, jira, rest, servicenow), `proposals` (tickets waiting for approval), `needs_mapping` (accounts without a person in the last 14 days) and `templates`. Roles: admin, analyst, dba, auditor.
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled (Enterprise feature; not enabled in this installation).
+        '503':
+          description: Metadata database unavailable.
+    post:
+      tags: [Automations]
+      operationId: automationsCreate
+      summary: "Create an automation (always starts in preview mode)"
+      description: >-
+        Body `{name, kind?, enabled?, config?, template?}`. `kind` is `sensitive_activity` (default) or `alert_intent` (template `alert_intent` implies it).
+        An `alert_intent` rule starts in `approval` mode with config `alert_kinds` (allow-list: object_op, priv_change, audit_disable, mass_read, off_hours,
+        sensitive_read, login_burst, guardium_alert, guardium_excessive, change_unapproved, security_detection, report, report_alert; platform kinds return 400),
+        `min_severity` (default medium), `quiet_hours` + `quiet_start`/`quiet_end` (HH:MM, may wrap midnight) + `tz`, `refire_days` (1-90, default 7),
+        `max_per_run` (20), `max_per_day` (50), `max_per_person` (1 per day over all intent rules), `exclude_users`, `exclude_service_accounts` (accounts the directory marks as service accounts are always skipped by intent rules), `lang`, `auto_close_expected` (default false: when true, a reply that picks the predefined "expected work" answer on the public reply page, without free text, closes the ticket this rule opened; the alert is never closed);
+        its alert cursor starts at the creation time (earlier alerts are never asked). For `sensitive_activity` the mode is always `preview` on creation: a new automation evaluates and records what it would do and sends nothing. `config` defaults to the ready-made template (sensitive groups: all; operations DML, DDL, DCL; SELECT off; service accounts excluded; change-record window from the change reconciliation settings; one ticket per person per day; caps 20 per run, 100 per day, 1 per person per period). The activity cursor starts at the creation time: past activity is never replayed. Validation errors name the field (operations, hours, time zone, language, fallback address, caps, template must contain `{activity}`). Role: admin. Audited (`automation_rule_created`).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          description: Invalid input.
+        '409':
+          description: Conflict (name taken, being evaluated, or confirmation required).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled (Enterprise feature; not enabled in this installation).
+        '503':
+          description: Metadata database unavailable.
+  /api/v1/automations/defaults:
+    get:
+      tags: [Automations]
+      operationId: automationsDefaults
+      summary: "Defaults for the new-automation stepper"
+      description: >-
+        Returns `config` (defaults; the change window is the change reconciliation tolerance), `groups` (sensitive-data groups: id, name, builtin, members), `template_tr`, `template_en` (the default question text; placeholders `{first_name} {person} {account} {count} {from} {to} {activity} {servers} {databases} {tables} {operations}`), `templates`, `alert_config` (defaults of an `alert_intent` rule), `alert_kinds` (the selectable alert kinds with TR/EN labels; platform kinds are not listed) and `intent_global_day_cap`. Roles: admin, analyst, dba, auditor.
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled (Enterprise feature; not enabled in this installation).
+        '503':
+          description: Metadata database unavailable.
+  /api/v1/automations/preview-config:
+    post:
+      tags: [Automations]
+      operationId: automationsPreviewConfig
+      summary: "Sample an unsaved configuration against the last 24 hours (nothing is saved or sent)"
+      description: >-
+        Body `{config}`. Reads the last 24 hours of activity (at most 2000 rows), applies scope and exclusions, checks up to 300 activities against change records, resolves up to 200 accounts to people and renders one real example mail. Returns counts (`sensitive_tables`, `activities`, `excluded`, `covered`, `people`, `unresolved`), `changes_available`, `truncated` and `sample` (`real=false` when nothing matched: a made-up example of the same shape). Read-only on ClickHouse. Roles: admin, analyst, dba.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          description: Invalid input.
+        '502':
+          description: Activity source unavailable.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled (Enterprise feature; not enabled in this installation).
+        '503':
+          description: Metadata database unavailable.
+  /api/v1/automations/pause:
+    post:
+      tags: [Automations]
+      operationId: automationsPause
+      summary: "Pause or resume all automations (kill switch)"
+      description: >-
+        Body `{paused}`. While paused, scheduled evaluations do nothing and the activity cursors stay where they are (nothing is lost; resuming catches up). Manual previews still work because they send nothing. Role: admin. Audited.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled (Enterprise feature; not enabled in this installation).
+        '503':
+          description: Metadata database unavailable.
+  /api/v1/automations/needs-mapping:
+    get:
+      tags: [Automations]
+      operationId: automationsNeedsMapping
+      summary: "Accounts that could not be resolved to a person (last 14 days)"
+      description: >-
+        Optional `rule`. One row per rule and account: `db_user`, `os_user`, `server`, `reason` (unmapped, no_mail, ldap_not_found, ldap_no_mail, ldap_ambiguous, ldap_unreachable, shared_needs_ip, no_user), `count`, `last_at`. Service accounts that the rule excludes are not listed. `service` is true when the account was marked as an application account after the row was recorded (2.0.139; `POST /api/v1/assurance/identity/service-mark`, undo from the same row). The UI links each row to the account directory. Roles: admin, analyst, dba, auditor.
+      parameters:
+        - {name: rule, in: query, required: false, schema: {type: integer}}
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled (Enterprise feature; not enabled in this installation).
+        '503':
+          description: Metadata database unavailable.
+  /api/v1/automations/proposals:
+    get:
+      tags: [Automations]
+      operationId: automationsProposals
+      summary: "Proposed tickets waiting for approval (approval mode)"
+      description: >-
+        Optional `rule`. Each proposal is an open person ticket whose mail has not been sent: ticket id, rule, person, subject, the exact mail text, activity count and time range. Roles: admin, analyst, dba, auditor.
+      parameters:
+        - {name: rule, in: query, required: false, schema: {type: integer}}
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled (Enterprise feature; not enabled in this installation).
+        '503':
+          description: Metadata database unavailable.
+  /api/v1/automations/proposals/decide:
+    post:
+      tags: [Automations]
+      operationId: automationsProposalsDecide
+      summary: "Approve or reject proposed tickets, singly or in bulk"
+      description: >-
+        Body `{action: approve|reject, ticket_ids: [..]}` (1-100). Approve sends the mail through the person-ticket mail path (reply link rules apply); reject closes the ticket without sending. Only tickets that are currently pending proposals of an automation are touched (`not_pending` otherwise). Returns `results` per ticket. Roles: admin, analyst, dba. Audited per ticket.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          description: Invalid input.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled (Enterprise feature; not enabled in this installation).
+        '503':
+          description: Metadata database unavailable.
+  /api/v1/automations/{id}:
+    get:
+      tags: [Automations]
+      operationId: automationsGet
+      summary: "One automation with today's counts and last run"
+      description: >-
+        Roles: admin, analyst, dba, auditor.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: {type: object}
+        '404':
+          description: Unknown automation.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled (Enterprise feature; not enabled in this installation).
+        '503':
+          description: Metadata database unavailable.
+    put:
+      tags: [Automations]
+      operationId: automationsUpdate
+      summary: "Update name, enabled state, mode or configuration"
+      description: >-
+        Body (all optional) `{name, enabled, mode, config, confirm_automatic}`. Switching to `automatic` needs a manual preview first (409 `requires_preview`) and an explicit `confirm_automatic: true` after the server returned the last preview's numbers (409 `requires_confirm` with `preview`: run id, time, hours, would_send, people, activities, covered, unresolved, capped); the numbers shown are audited with the change. The activity cursor is kept. Role: admin. Audited (`automation_rule_updated`, `automation_mode_changed`, `automation_rule_enabled/disabled`).
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          description: Invalid input.
+        '404':
+          description: Unknown automation.
+        '409':
+          description: Conflict (name taken, being evaluated, or confirmation required).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled (Enterprise feature; not enabled in this installation).
+        '503':
+          description: Metadata database unavailable.
+    delete:
+      tags: [Automations]
+      operationId: automationsDelete
+      summary: "Delete an automation (its tickets stay)"
+      description: >-
+        Deletes the rule with its runs and items. Tickets it opened stay in the person-ticket list. Role: admin. Audited.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: {type: object}
+        '404':
+          description: Unknown automation.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled (Enterprise feature; not enabled in this installation).
+        '503':
+          description: Metadata database unavailable.
+  /api/v1/automations/{id}/preview:
+    post:
+      tags: [Automations]
+      operationId: automationsPreview
+      summary: "Run a preview now (last 24 hours; nothing is sent whatever the mode)"
+      description: >-
+        Evaluates the rule over the last 24 hours without moving the activity cursor and without creating or sending anything, whatever the rule's mode. Returns `run` (counts, sensitive-table set size and version), `items` and `people`: per person the decision (`would_ticket`, `would_append`, `capped`), activity count, tables, subject and the exact mail text. 409 when the rule is being evaluated. Roles: admin, analyst, dba. Audited.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: {type: object}
+        '404':
+          description: Unknown automation.
+        '409':
+          description: Conflict (name taken, being evaluated, or confirmation required).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled (Enterprise feature; not enabled in this installation).
+        '503':
+          description: Metadata database unavailable.
+  /api/v1/automations/{id}/runs:
+    get:
+      tags: [Automations]
+      operationId: automationsRuns
+      summary: "Run history (newest first)"
+      description: >-
+        Optional `kind` (`scheduled`, `preview`), `limit`. A run records its window, counts (activities, excluded, covered, unresolved, people, opened, proposed, appended, would_send, would_append, capped, carried, errors), the sensitive-table set used (`sensitive_tables`, `sensitive_version`), notes (`changes_unavailable`, `mail_not_configured`, `sensitive_capped`, `catchup`, `no_sensitive_tables`) `node` (the cluster node that evaluated the run) and any error. The scheduler evaluates every rule once per cluster tick (a tick claim in PostgreSQL), not once per node. The last 200 runs per rule are kept. Every list in the responses is an array, never `null` (also inside `config`). Roles: admin, analyst, dba, auditor.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+        - {name: kind, in: query, required: false, schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: string}}
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled (Enterprise feature; not enabled in this installation).
+        '503':
+          description: Metadata database unavailable.
+  /api/v1/automations/{id}/items:
+    get:
+      tags: [Automations]
+      operationId: automationsItems
+      summary: "Items of a rule or run with decision, reason and ticket state"
+      description: >-
+        Filters `run`, `decision` (repeatable: covered, covered_reply, excluded, unresolved, would_ticket, would_append, proposed, ticketed, appended, capped, rejected, error), `ticket`, `q`, `limit`, `offset`. An item is the activity of one account on one table with one operation class in one run: counts, first/last time, operations by verb, person, change record number, ticket id. Items with a ticket carry the ticket's status, assessment class and change-record note; a reply that names an existing approved change record turns the item into `covered_reply`. No statement text or row values are stored. Roles: admin, analyst, dba, auditor.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+        - {name: run, in: query, required: false, schema: {type: string}}
+        - {name: decision, in: query, required: false, schema: {type: string}}
+        - {name: ticket, in: query, required: false, schema: {type: string}}
+        - {name: q, in: query, required: false, schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: string}}
+        - {name: offset, in: query, required: false, schema: {type: string}}
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled (Enterprise feature; not enabled in this installation).
+        '503':
+          description: Metadata database unavailable.
+  /api/v1/automations/{id}/items/export:
+    get:
+      tags: [Automations]
+      operationId: automationsItemsExport
+      summary: "Export items as CSV"
+      description: >-
+        Same filters as the items list (at most 5000 rows). UTF-8 with BOM; cells that start with `=`, `+`, `-`, `@` are prefixed with an apostrophe. Roles: admin, analyst, dba, auditor. Audited.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+        - {name: run, in: query, required: false, schema: {type: string}}
+        - {name: decision, in: query, required: false, schema: {type: string}}
+        - {name: ticket, in: query, required: false, schema: {type: string}}
+        - {name: q, in: query, required: false, schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: string}}
+        - {name: offset, in: query, required: false, schema: {type: string}}
+      responses:
+        '200':
+          description: OK.
+          content:
+            text/csv:
+              schema: {type: string}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          description: Capability `ai_tickets` is not enabled (Enterprise feature; not enabled in this installation).
+        '503':
+          description: Metadata database unavailable.

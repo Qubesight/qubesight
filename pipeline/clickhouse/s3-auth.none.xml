@@ -1,0 +1,7 @@
+<!-- S3 access only with the keys given in the query (default). For a server role in the cloud: s3-auth.instance-role.xml
+     (.env: CLICKHOUSE_S3_AUTH_CONFIG=./pipeline/clickhouse/s3-auth.instance-role.xml; the AWS Marketplace first start writes it). -->
+<clickhouse>
+    <s3>
+        <use_environment_credentials>false</use_environment_credentials>
+    </s3>
+</clickhouse>

@@ -1,0 +1,820 @@
+[
+  {
+    "timestamp": "2026-11-26 21:25:22",
+    "id": 6,
+    "class": "connection",
+    "event": "connect",
+    "connection_id": 12,
+    "account": { "user": "root", "host": "localhost" },
+    "login": { "user": "root", "os": "", "ip": "", "proxy": "" },
+    "connection_data": {
+      "connection_type": "socket",
+      "status": 0,
+      "db": "",
+      "connection_attributes": {
+        "_pid": "95",
+        "_platform": "x86_64",
+        "_os": "Linux",
+        "_client_name": "libmysql",
+        "os_user": "mysql",
+        "_client_version": "8.4.11-12",
+        "program_name": "mysql"
+      }
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:22",
+    "id": 7,
+    "class": "general",
+    "event": "status",
+    "connection_id": 12,
+    "account": { "user": "root", "host": "localhost" },
+    "login": { "user": "root", "os": "", "ip": "", "proxy": "" },
+    "general_data": {
+      "command": "Query",
+      "sql_command": "select",
+      "query": "select @@version_comment limit 1",
+      "status": 0
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:22",
+    "id": 8,
+    "class": "general",
+    "event": "status",
+    "connection_id": 12,
+    "account": { "user": "root", "host": "localhost" },
+    "login": { "user": "root", "os": "", "ip": "", "proxy": "" },
+    "general_data": {
+      "command": "Query",
+      "sql_command": "error",
+      "query": "select $$",
+      "status": 1064
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:22",
+    "id": 9,
+    "class": "general",
+    "event": "status",
+    "connection_id": 12,
+    "account": { "user": "root", "host": "localhost" },
+    "login": { "user": "root", "os": "", "ip": "", "proxy": "" },
+    "general_data": {
+      "command": "Query",
+      "sql_command": "create_db",
+      "query": "CREATE DATABASE wl",
+      "status": 0
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:22",
+    "id": 10,
+    "class": "general",
+    "event": "status",
+    "connection_id": 12,
+    "account": { "user": "root", "host": "localhost" },
+    "login": { "user": "root", "os": "", "ip": "", "proxy": "" },
+    "general_data": {
+      "command": "Query",
+      "sql_command": "create_table",
+      "query": "CREATE TABLE wl.events (id int auto_increment primary key, note text)",
+      "status": 0
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:22",
+    "id": 11,
+    "class": "general",
+    "event": "status",
+    "connection_id": 12,
+    "account": { "user": "root", "host": "localhost" },
+    "login": { "user": "root", "os": "", "ip": "", "proxy": "" },
+    "general_data": {
+      "command": "Query",
+      "sql_command": "create_user",
+      "query": "CREATE USER 'qs_app'@'%' IDENTIFIED BY <secret>",
+      "status": 0
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:22",
+    "id": 12,
+    "class": "general",
+    "event": "status",
+    "connection_id": 12,
+    "account": { "user": "root", "host": "localhost" },
+    "login": { "user": "root", "os": "", "ip": "", "proxy": "" },
+    "general_data": {
+      "command": "Query",
+      "sql_command": "create_user",
+      "query": "CREATE USER 'qs_tmp'@'%' IDENTIFIED BY <secret>",
+      "status": 0
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:22",
+    "id": 13,
+    "class": "general",
+    "event": "status",
+    "connection_id": 12,
+    "account": { "user": "root", "host": "localhost" },
+    "login": { "user": "root", "os": "", "ip": "", "proxy": "" },
+    "general_data": {
+      "command": "Query",
+      "sql_command": "grant",
+      "query": "GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, ALTER ON `wl`.* TO 'qs_app'@'%'",
+      "status": 0
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:22",
+    "id": 14,
+    "class": "connection",
+    "event": "disconnect",
+    "connection_id": 12,
+    "account": { "user": "root", "host": "localhost" },
+    "login": { "user": "root", "os": "", "ip": "", "proxy": "" },
+    "connection_data": {
+      "connection_type": "socket"
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 15,
+    "class": "connection",
+    "event": "connect",
+    "connection_id": 13,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "connection_data": {
+      "connection_type": "ssl",
+      "status": 0,
+      "db": "wl",
+      "connection_attributes": {
+        "_pid": "1",
+        "_platform": "x86_64",
+        "_os": "Linux",
+        "_client_name": "libmysql",
+        "os_user": "mysql",
+        "_client_version": "8.4.11-12",
+        "program_name": "mysql"
+      }
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 16,
+    "class": "general",
+    "event": "status",
+    "connection_id": 13,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "general_data": {
+      "command": "Query",
+      "sql_command": "select",
+      "query": "select @@version_comment limit 1",
+      "status": 0
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 17,
+    "class": "general",
+    "event": "status",
+    "connection_id": 13,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "general_data": {
+      "command": "Query",
+      "sql_command": "error",
+      "query": "select $$",
+      "status": 1064
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 18,
+    "class": "table_access",
+    "event": "insert",
+    "connection_id": 13,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "table_access_data": {
+      "db": "wl",
+      "table": "events",
+      "query": "INSERT INTO events(note) VALUES ('one')",
+      "sql_command": "insert"
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 19,
+    "class": "general",
+    "event": "status",
+    "connection_id": 13,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "general_data": {
+      "command": "Query",
+      "sql_command": "insert",
+      "query": "INSERT INTO events(note) VALUES ('one')",
+      "status": 0
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 20,
+    "class": "table_access",
+    "event": "insert",
+    "connection_id": 13,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "table_access_data": {
+      "db": "wl",
+      "table": "events",
+      "query": "INSERT INTO events(note) VALUES ('two')",
+      "sql_command": "insert"
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 21,
+    "class": "general",
+    "event": "status",
+    "connection_id": 13,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "general_data": {
+      "command": "Query",
+      "sql_command": "insert",
+      "query": "INSERT INTO events(note) VALUES ('two')",
+      "status": 0
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 22,
+    "class": "table_access",
+    "event": "insert",
+    "connection_id": 13,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "table_access_data": {
+      "db": "wl",
+      "table": "events",
+      "query": "INSERT INTO events(note) VALUES ('three')",
+      "sql_command": "insert"
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 23,
+    "class": "general",
+    "event": "status",
+    "connection_id": 13,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "general_data": {
+      "command": "Query",
+      "sql_command": "insert",
+      "query": "INSERT INTO events(note) VALUES ('three')",
+      "status": 0
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 24,
+    "class": "table_access",
+    "event": "read",
+    "connection_id": 13,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "table_access_data": {
+      "db": "wl",
+      "table": "events",
+      "query": "SELECT * FROM events",
+      "sql_command": "select"
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 25,
+    "class": "general",
+    "event": "status",
+    "connection_id": 13,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "general_data": {
+      "command": "Query",
+      "sql_command": "select",
+      "query": "SELECT * FROM events",
+      "status": 0
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 26,
+    "class": "table_access",
+    "event": "read",
+    "connection_id": 13,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "table_access_data": {
+      "db": "wl",
+      "table": "events",
+      "query": "SELECT count(*) FROM events WHERE note LIKE 't%'",
+      "sql_command": "select"
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 27,
+    "class": "general",
+    "event": "status",
+    "connection_id": 13,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "general_data": {
+      "command": "Query",
+      "sql_command": "select",
+      "query": "SELECT count(*) FROM events WHERE note LIKE 't%'",
+      "status": 0
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 28,
+    "class": "table_access",
+    "event": "update",
+    "connection_id": 13,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "table_access_data": {
+      "db": "wl",
+      "table": "events",
+      "query": "UPDATE events SET note='TWO' WHERE note='two'",
+      "sql_command": "update"
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 29,
+    "class": "general",
+    "event": "status",
+    "connection_id": 13,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "general_data": {
+      "command": "Query",
+      "sql_command": "update",
+      "query": "UPDATE events SET note='TWO' WHERE note='two'",
+      "status": 0
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 30,
+    "class": "table_access",
+    "event": "delete",
+    "connection_id": 13,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "table_access_data": {
+      "db": "wl",
+      "table": "events",
+      "query": "DELETE FROM events WHERE note='three'",
+      "sql_command": "delete"
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 31,
+    "class": "general",
+    "event": "status",
+    "connection_id": 13,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "general_data": {
+      "command": "Query",
+      "sql_command": "delete",
+      "query": "DELETE FROM events WHERE note='three'",
+      "status": 0
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 32,
+    "class": "table_access",
+    "event": "insert",
+    "connection_id": 13,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "table_access_data": {
+      "db": "wl",
+      "table": "events",
+      "query": "INSERT INTO events(note)\n VALUES\n ('multi\nline')",
+      "sql_command": "insert"
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 33,
+    "class": "general",
+    "event": "status",
+    "connection_id": 13,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "general_data": {
+      "command": "Query",
+      "sql_command": "insert",
+      "query": "INSERT INTO events(note)\n VALUES\n ('multi\nline')",
+      "status": 0
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 34,
+    "class": "table_access",
+    "event": "insert",
+    "connection_id": 13,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "table_access_data": {
+      "db": "wl",
+      "table": "events",
+      "query": "INSERT INTO events(note) VALUES ('Şişli Çağlayan \"çift\" ''tek'' \\ ters')",
+      "sql_command": "insert"
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 35,
+    "class": "general",
+    "event": "status",
+    "connection_id": 13,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "general_data": {
+      "command": "Query",
+      "sql_command": "insert",
+      "query": "INSERT INTO events(note) VALUES ('Şişli Çağlayan \"çift\" ''tek'' \\ ters')",
+      "status": 0
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 36,
+    "class": "table_access",
+    "event": "insert",
+    "connection_id": 13,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "table_access_data": {
+      "db": "wl",
+      "table": "events",
+      "query": "INSERT INTO events(note) VALUES ('xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx')",
+      "sql_command": "insert"
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 37,
+    "class": "general",
+    "event": "status",
+    "connection_id": 13,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "general_data": {
+      "command": "Query",
+      "sql_command": "insert",
+      "query": "INSERT INTO events(note) VALUES ('xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx')",
+      "status": 0
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 38,
+    "class": "general",
+    "event": "status",
+    "connection_id": 13,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "general_data": {
+      "command": "Query",
+      "sql_command": "begin",
+      "query": "BEGIN",
+      "status": 0
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 39,
+    "class": "table_access",
+    "event": "insert",
+    "connection_id": 13,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "table_access_data": {
+      "db": "wl",
+      "table": "events",
+      "query": "INSERT INTO events(note) VALUES ('rolled back')",
+      "sql_command": "insert"
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 40,
+    "class": "general",
+    "event": "status",
+    "connection_id": 13,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "general_data": {
+      "command": "Query",
+      "sql_command": "insert",
+      "query": "INSERT INTO events(note) VALUES ('rolled back')",
+      "status": 0
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 41,
+    "class": "general",
+    "event": "status",
+    "connection_id": 13,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "general_data": {
+      "command": "Query",
+      "sql_command": "rollback",
+      "query": "ROLLBACK",
+      "status": 0
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 42,
+    "class": "general",
+    "event": "status",
+    "connection_id": 13,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "general_data": {
+      "command": "Query",
+      "sql_command": "select",
+      "query": "SELECT * FROM nope",
+      "status": 1146
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 43,
+    "class": "general",
+    "event": "status",
+    "connection_id": 13,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "general_data": {
+      "command": "Query",
+      "sql_command": "select",
+      "query": "SELECT * FROM mysql.user",
+      "status": 1142
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 44,
+    "class": "general",
+    "event": "status",
+    "connection_id": 13,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "general_data": {
+      "command": "Query",
+      "sql_command": "alter_table",
+      "query": "ALTER TABLE events ADD COLUMN extra int",
+      "status": 0
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 45,
+    "class": "general",
+    "event": "status",
+    "connection_id": 13,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "general_data": {
+      "command": "Query",
+      "sql_command": "drop_table",
+      "query": "DROP TABLE events",
+      "status": 0
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 46,
+    "class": "connection",
+    "event": "disconnect",
+    "connection_id": 13,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "connection_data": {
+      "connection_type": "ssl"
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:23",
+    "id": 47,
+    "class": "connection",
+    "event": "connect",
+    "connection_id": 14,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "connection_data": {
+      "connection_type": "ssl",
+      "status": 1045,
+      "db": "",
+      "connection_attributes": {
+        "_pid": "1",
+        "_platform": "x86_64",
+        "_os": "Linux",
+        "_client_name": "libmysql",
+        "os_user": "mysql",
+        "_client_version": "8.4.11-12",
+        "program_name": "mysql"
+      }
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:24",
+    "id": 48,
+    "class": "connection",
+    "event": "connect",
+    "connection_id": 15,
+    "account": { "user": "qs_app", "host": "" },
+    "login": { "user": "qs_app", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "connection_data": {
+      "connection_type": "ssl",
+      "status": 1045,
+      "db": "",
+      "connection_attributes": {
+        "_pid": "1",
+        "_platform": "x86_64",
+        "_os": "Linux",
+        "_client_name": "libmysql",
+        "os_user": "mysql",
+        "_client_version": "8.4.11-12",
+        "program_name": "mysql"
+      }
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:24",
+    "id": 49,
+    "class": "connection",
+    "event": "connect",
+    "connection_id": 16,
+    "account": { "user": "nobody", "host": "" },
+    "login": { "user": "nobody", "os": "", "ip": "192.0.2.10", "proxy": "" },
+    "connection_data": {
+      "connection_type": "ssl",
+      "status": 1045,
+      "db": "",
+      "connection_attributes": {
+        "_pid": "1",
+        "_platform": "x86_64",
+        "_os": "Linux",
+        "_client_name": "libmysql",
+        "os_user": "mysql",
+        "_client_version": "8.4.11-12",
+        "program_name": "mysql"
+      }
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:25",
+    "id": 50,
+    "class": "connection",
+    "event": "connect",
+    "connection_id": 17,
+    "account": { "user": "root", "host": "localhost" },
+    "login": { "user": "root", "os": "", "ip": "", "proxy": "" },
+    "connection_data": {
+      "connection_type": "socket",
+      "status": 0,
+      "db": "",
+      "connection_attributes": {
+        "_pid": "101",
+        "_platform": "x86_64",
+        "_os": "Linux",
+        "_client_name": "libmysql",
+        "os_user": "mysql",
+        "_client_version": "8.4.11-12",
+        "program_name": "mysql"
+      }
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:25",
+    "id": 51,
+    "class": "general",
+    "event": "status",
+    "connection_id": 17,
+    "account": { "user": "root", "host": "localhost" },
+    "login": { "user": "root", "os": "", "ip": "", "proxy": "" },
+    "general_data": {
+      "command": "Query",
+      "sql_command": "select",
+      "query": "select @@version_comment limit 1",
+      "status": 0
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:25",
+    "id": 52,
+    "class": "general",
+    "event": "status",
+    "connection_id": 17,
+    "account": { "user": "root", "host": "localhost" },
+    "login": { "user": "root", "os": "", "ip": "", "proxy": "" },
+    "general_data": {
+      "command": "Query",
+      "sql_command": "error",
+      "query": "select $$",
+      "status": 1064
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:25",
+    "id": 53,
+    "class": "general",
+    "event": "status",
+    "connection_id": 17,
+    "account": { "user": "root", "host": "localhost" },
+    "login": { "user": "root", "os": "", "ip": "", "proxy": "" },
+    "general_data": {
+      "command": "Query",
+      "sql_command": "revoke",
+      "query": "REVOKE INSERT ON wl.* FROM 'qs_app'@'%'",
+      "status": 0
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:25",
+    "id": 54,
+    "class": "general",
+    "event": "status",
+    "connection_id": 17,
+    "account": { "user": "root", "host": "localhost" },
+    "login": { "user": "root", "os": "", "ip": "", "proxy": "" },
+    "general_data": {
+      "command": "Query",
+      "sql_command": "drop_user",
+      "query": "DROP USER 'qs_tmp'@'%'",
+      "status": 0
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:25",
+    "id": 55,
+    "class": "general",
+    "event": "status",
+    "connection_id": 17,
+    "account": { "user": "root", "host": "localhost" },
+    "login": { "user": "root", "os": "", "ip": "", "proxy": "" },
+    "general_data": {
+      "command": "Query",
+      "sql_command": "drop_db",
+      "query": "DROP DATABASE wl",
+      "status": 0
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:25",
+    "id": 56,
+    "class": "general",
+    "event": "status",
+    "connection_id": 17,
+    "account": { "user": "root", "host": "localhost" },
+    "login": { "user": "root", "os": "", "ip": "", "proxy": "" },
+    "general_data": {
+      "command": "Query",
+      "sql_command": "select",
+      "query": "SELECT DATABASE()",
+      "status": 0
+    }
+  },
+  {
+    "timestamp": "2026-11-26 21:25:25",
+    "id": 57,
+    "class": "connection",
+    "event": "disconnect",
+    "connection_id": 17,
+    "account": { "user": "root", "host": "localhost" },
+    "login": { "user": "root", "os": "", "ip": "", "proxy": "" },
+    "connection_data": {
+      "connection_type": "socket"
+    }
+  }]

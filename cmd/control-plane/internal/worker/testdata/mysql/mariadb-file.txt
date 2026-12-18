@@ -1,0 +1,86 @@
+20261126 21:13:16,db1.example.com,root,localhost,5,0,CONNECT,,TLSv1.3,0
+20261126 21:13:16,db1.example.com,root,localhost,5,5,QUERY,,'CREATE DATABASE wl',0
+20261126 21:13:16,db1.example.com,root,localhost,5,6,CREATE,wl,events,
+20261126 21:13:16,db1.example.com,root,localhost,5,6,QUERY,wl,'CREATE TABLE wl.events (id int auto_increment primary key, note text)',0
+20261126 21:13:16,db1.example.com,root,localhost,5,7,WRITE,mysql,db,
+20261126 21:13:16,db1.example.com,root,localhost,5,7,WRITE,mysql,tables_priv,
+20261126 21:13:16,db1.example.com,root,localhost,5,7,WRITE,mysql,columns_priv,
+20261126 21:13:16,db1.example.com,root,localhost,5,7,WRITE,mysql,procs_priv,
+20261126 21:13:16,db1.example.com,root,localhost,5,7,WRITE,mysql,proxies_priv,
+20261126 21:13:16,db1.example.com,root,localhost,5,7,WRITE,mysql,roles_mapping,
+20261126 21:13:16,db1.example.com,root,localhost,5,7,WRITE,mysql,global_priv,
+20261126 21:13:16,db1.example.com,root,localhost,5,7,QUERY,wl,'CREATE USER \'qs_app\'@\'%\' IDENTIFIED BY *****',0
+20261126 21:13:16,db1.example.com,root,localhost,5,8,WRITE,mysql,db,
+20261126 21:13:16,db1.example.com,root,localhost,5,8,WRITE,mysql,tables_priv,
+20261126 21:13:16,db1.example.com,root,localhost,5,8,WRITE,mysql,columns_priv,
+20261126 21:13:16,db1.example.com,root,localhost,5,8,WRITE,mysql,procs_priv,
+20261126 21:13:16,db1.example.com,root,localhost,5,8,WRITE,mysql,proxies_priv,
+20261126 21:13:16,db1.example.com,root,localhost,5,8,WRITE,mysql,roles_mapping,
+20261126 21:13:16,db1.example.com,root,localhost,5,8,WRITE,mysql,global_priv,
+20261126 21:13:16,db1.example.com,root,localhost,5,8,QUERY,wl,'CREATE USER \'qs_tmp\'@\'%\' IDENTIFIED BY *****',0
+20261126 21:13:16,db1.example.com,root,localhost,5,9,WRITE,mysql,db,
+20261126 21:13:16,db1.example.com,root,localhost,5,9,WRITE,mysql,global_priv,
+20261126 21:13:16,db1.example.com,root,localhost,5,9,QUERY,wl,'GRANT SELECT,INSERT,UPDATE,DELETE,ALTER,DROP,CREATE ON wl.* TO \'qs_app\'@\'%\'',0
+20261126 21:13:16,db1.example.com,root,localhost,5,0,DISCONNECT,,TLSv1.3,0
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,0,CONNECT,wl,TLSv1.3,0
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,11,WRITE,wl,events,
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,11,READ,mysql,table_stats,
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,11,READ,mysql,column_stats,
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,11,READ,mysql,index_stats,
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,11,QUERY,wl,'INSERT INTO events(note) VALUES (\'one\')',0
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,12,WRITE,wl,events,
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,12,QUERY,wl,'INSERT INTO events(note) VALUES (\'two\')',0
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,13,WRITE,wl,events,
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,13,QUERY,wl,'INSERT INTO events(note) VALUES (\'three\')',0
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,14,READ,wl,events,
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,14,QUERY,wl,'SELECT * FROM events',0
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,15,READ,wl,events,
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,15,QUERY,wl,'SELECT count(*) FROM events WHERE note LIKE \'t%\'',0
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,16,WRITE,wl,events,
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,16,QUERY,wl,'UPDATE events SET note=\'TWO\' WHERE note=\'two\'',0
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,17,WRITE,wl,events,
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,17,QUERY,wl,'DELETE FROM events WHERE note=\'three\'',0
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,18,WRITE,wl,events,
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,18,QUERY,wl,'INSERT INTO events(note)\n VALUES\n (\'multi\nline\')',0
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,19,WRITE,wl,events,
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,19,QUERY,wl,'INSERT INTO events(note) VALUES (\'Şişli Çağlayan "çift" \'\'tek\'\' \\ ters\')',0
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,20,WRITE,wl,events,
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,20,QUERY,wl,'INSERT INTO events(note) VALUES (\'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\')',0
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,21,QUERY,wl,'BEGIN',0
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,22,WRITE,wl,events,
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,22,QUERY,wl,'INSERT INTO events(note) VALUES (\'rolled back\')',0
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,23,QUERY,wl,'ROLLBACK',0
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,24,QUERY,wl,'SELECT * FROM nope',1146
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,25,QUERY,wl,'SELECT * FROM mysql.user',1142
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,26,ALTER,wl,events,
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,26,READ,wl,events,
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,26,QUERY,wl,'ALTER TABLE events ADD COLUMN extra int',0
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,27,WRITE,mysql,table_stats,
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,27,WRITE,mysql,column_stats,
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,27,WRITE,mysql,index_stats,
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,27,DROP,wl,events,
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,27,QUERY,wl,'DROP TABLE events',0
+20261126 21:13:16,db1.example.com,qs_app,192.0.2.10:58598,6,0,DISCONNECT,wl,TLSv1.3,0
+20261126 21:13:17,db1.example.com,qs_app,192.0.2.10:58606,7,0,FAILED_CONNECT,,TLSv1.3,1045
+20261126 21:13:17,db1.example.com,qs_app,192.0.2.10:58606,7,0,DISCONNECT,,TLSv1.3,0
+20261126 21:13:17,db1.example.com,qs_app,192.0.2.10:58614,8,0,FAILED_CONNECT,,TLSv1.3,1045
+20261126 21:13:17,db1.example.com,qs_app,192.0.2.10:58614,8,0,DISCONNECT,,TLSv1.3,0
+20261126 21:13:18,db1.example.com,nobody,192.0.2.10:58616,9,0,FAILED_CONNECT,,TLSv1.3,1045
+20261126 21:13:18,db1.example.com,nobody,192.0.2.10:58616,9,0,DISCONNECT,,TLSv1.3,0
+20261126 21:13:18,db1.example.com,root,localhost,10,0,CONNECT,,TLSv1.3,0
+20261126 21:13:18,db1.example.com,root,localhost,10,29,WRITE,mysql,db,
+20261126 21:13:18,db1.example.com,root,localhost,10,29,WRITE,mysql,global_priv,
+20261126 21:13:18,db1.example.com,root,localhost,10,29,QUERY,mysql,'REVOKE INSERT ON wl.* FROM \'qs_app\'@\'%\'',0
+20261126 21:13:18,db1.example.com,root,localhost,10,30,WRITE,mysql,db,
+20261126 21:13:18,db1.example.com,root,localhost,10,30,WRITE,mysql,tables_priv,
+20261126 21:13:18,db1.example.com,root,localhost,10,30,WRITE,mysql,columns_priv,
+20261126 21:13:18,db1.example.com,root,localhost,10,30,WRITE,mysql,procs_priv,
+20261126 21:13:18,db1.example.com,root,localhost,10,30,WRITE,mysql,proxies_priv,
+20261126 21:13:18,db1.example.com,root,localhost,10,30,WRITE,mysql,roles_mapping,
+20261126 21:13:18,db1.example.com,root,localhost,10,30,WRITE,mysql,global_priv,
+20261126 21:13:18,db1.example.com,root,localhost,10,30,QUERY,mysql,'DROP USER \'qs_tmp\'@\'%\'',0
+20261126 21:13:18,db1.example.com,root,localhost,10,31,READ,mysql,proc,
+20261126 21:13:18,db1.example.com,root,localhost,10,31,WRITE,mysql,proc,
+20261126 21:13:18,db1.example.com,root,localhost,10,31,WRITE,mysql,event,
+20261126 21:13:18,db1.example.com,root,localhost,10,31,QUERY,mysql,'DROP DATABASE wl',0
+20261126 21:13:18,db1.example.com,root,localhost,10,0,DISCONNECT,,TLSv1.3,0

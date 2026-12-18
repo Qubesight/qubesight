@@ -1,0 +1,1 @@
+CREATE TABLE default.unparsed_logs_queue (`log_id` UUID DEFAULT generateUUIDv4(), `event_time` DateTime64(3), `source` String, `raw_payload` String) ENGINE = MergeTree PARTITION BY toYYYYMM(event_time) ORDER BY event_time TTL toDateTime(event_time) + toIntervalDay(14) TO VOLUME 'cold' SETTINGS storage_policy = 'tiered_s3_storage', index_granularity = 8192

@@ -1,0 +1,46 @@
+QubeSight MinIO patch 7 of the security patches: internal buckets are never a copy source (CopyObject, CopyObjectPart / UploadPartCopy).
+Applies on top of patches 1 to 6 on tag RELEASE.2025-10-15T17-29-55Z.
+
+Origin: OWN change, found by the handler audit of the SN-2026-020 work (no advisory covers it; the ledger of the fork pgsty/silo has no entry for it).
+Root cause: the copy source is parsed from the X-Amz-Copy-Source header in CopyObjectHandler and CopyObjectPartHandler. The bucket checks of the HTTP middleware
+(setRequestValidityMiddleware) look at the request URL only, and the object layer accepts the internal bucket name .minio.sys (checkBucketAndObjectNames lets it through).
+Reproduced on our qs2 and qs3-before builds: a non-root user holding s3:GetObject on arn:aws:s3:::* and s3:PutObject on one bucket copied
+.minio.sys/config/config.json into an ordinary bucket with "x-amz-copy-source: /.minio.sys/config/config.json" (HTTP 200) and then read the copy; UploadPartCopy answered 200 too.
+Fix: a source bucket that is the internal bucket (.minio.sys prefix) or the reserved bucket "minio" is refused with InvalidCopySource before any lookup.
+The product uses only the root credentials and never copies from an internal bucket; its own copies (ComposeObject) use ordinary vault buckets.
+diff --git a/cmd/object-handlers.go b/cmd/object-handlers.go
+index 0743d8a..f1a340d 100644
+--- a/cmd/object-handlers.go
++++ b/cmd/object-handlers.go
+@@ -1224,6 +1224,13 @@ func (api objectAPIHandlers) CopyObjectHandler(w http.ResponseWriter, r *http.Re
+ 		return
+ 	}
+ 
++	// The copy source comes from a header, so the bucket checks done for the
++	// request URL do not cover it. Internal buckets are never a copy source.
++	if isMinioMetaBucketName(srcBucket) || isMinioReservedBucket(srcBucket) {
++		writeErrorResponse(ctx, w, errorCodes.ToAPIErr(ErrInvalidCopySource), r.URL)
++		return
++	}
++
+ 	// Sanitize the source object name similar to NewMultipart and PutObject API
+ 	srcObject = trimLeadingSlash(srcObject)
+ 
+diff --git a/cmd/object-multipart-handlers.go b/cmd/object-multipart-handlers.go
+index fd40db4..404274a 100644
+--- a/cmd/object-multipart-handlers.go
++++ b/cmd/object-multipart-handlers.go
+@@ -303,6 +303,13 @@ func (api objectAPIHandlers) CopyObjectPartHandler(w http.ResponseWriter, r *htt
+ 		return
+ 	}
+ 
++	// The copy source comes from a header, so the bucket checks done for the
++	// request URL do not cover it. Internal buckets are never a copy source.
++	if isMinioMetaBucketName(srcBucket) || isMinioReservedBucket(srcBucket) {
++		writeErrorResponse(ctx, w, errorCodes.ToAPIErr(ErrInvalidCopySource), r.URL)
++		return
++	}
++
+ 	if vid != "" && vid != nullVersionID {
+ 		_, err := uuid.Parse(vid)
+ 		if err != nil {

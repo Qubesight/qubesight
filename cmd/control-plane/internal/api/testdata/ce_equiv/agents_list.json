@@ -1,0 +1,321 @@
+200
+{
+  "adapters": [],
+  "agents": [],
+  "alert_kinds": [
+    "audit_disable",
+    "change_unapproved",
+    "cold_tier",
+    "entitlement_change",
+    "guardium_alert",
+    "guardium_archive_gap",
+    "guardium_excessive",
+    "guardium_health",
+    "health_audit_write",
+    "health_backup_failed",
+    "health_backup_overdue",
+    "health_component",
+    "health_disk",
+    "health_disk_forecast",
+    "health_dr_drill",
+    "health_forwarding",
+    "health_history_import",
+    "health_host_cpu",
+    "health_host_disk",
+    "health_host_memory",
+    "health_install_dir",
+    "health_license_end",
+    "health_login_heartbeat",
+    "health_logmine_failed",
+    "health_masking",
+    "health_no_channel",
+    "health_notification",
+    "health_restore_failed",
+    "health_rollup_lag",
+    "health_scan_failed",
+    "health_storage_lifecycle",
+    "health_update",
+    "login_burst",
+    "mass_read",
+    "noise_burst",
+    "object_op",
+    "off_hours",
+    "priv_change",
+    "report",
+    "security_detection",
+    "sensitive_read",
+    "source_cluster_failover",
+    "source_silence"
+  ],
+  "automatic_allow_list": [
+    "open_person_tickets"
+  ],
+  "availability": {
+    "available": false,
+    "enterprise": false,
+    "licensed": false,
+    "message": {
+      "en": "Job agents are an Enterprise feature (the same licence as Automations).",
+      "tr": "İş ajanları bir Enterprise özelliğidir (Otomasyonlarla aynı lisans)."
+    },
+    "reason": "not_licensed"
+  },
+  "limits": {
+    "ceilings": {
+      "daily_token_budget": 2000000,
+      "runs_per_hour": 60,
+      "steps_per_run": 12,
+      "tool_calls_per_run": 30
+    },
+    "defaults": {
+      "daily_token_budget": 200000,
+      "runs_per_hour": 6,
+      "steps_per_run": 6,
+      "tool_calls_per_run": 10
+    },
+    "max_concurrent_runs": 2
+  },
+  "read_roles": [
+    "auditor",
+    "analyst",
+    "dba"
+  ],
+  "tools": [
+    {
+      "automatic_allowed": false,
+      "description": "Answer a natural-language question (Turkish or English) about audited database activity: who ran what, when, how many, the most active users/tables/programs. QubeSight turns the question into filters with the same definitions as its reports, searches hot data and the locked archive, and returns the answer sentence, totals, breakdowns, sample events and the matching report (name, parameters, time range) that run_report can open. Example: \"who ran DROP TABLE last week?\". A question without a time searches the last 1 year (never all history). Optional from/to/hours narrow the question's own time (intersection) or set it when the question has none; older data needs explicit from/to. If nothing is found in the default year and older data exists, the result has older_available, older_from, older_to and older_hint: ask the user before searching that older range with explicit from/to. The answer's total is exact; events are a sample (see returned/truncated).",
+      "name": "ask_activity",
+      "roles": [
+        "analyst",
+        "dba"
+      ],
+      "title": "Ask about database activity",
+      "write": false
+    },
+    {
+      "automatic_allowed": false,
+      "description": "List the report templates (compliance and activity reports) with their parameters. Use a report_name with run_report (unchanged: it is the identifier); built-in reports also carry name_en, their English display name. This is a catalog (not time-based): it takes no time window; give the window to run_report.",
+      "name": "list_reports",
+      "roles": [
+        "auditor",
+        "analyst",
+        "dba"
+      ],
+      "title": "List report templates",
+      "write": false
+    },
+    {
+      "automatic_allowed": false,
+      "description": "Run a report template over a time range and return the total and the first rows (or a grouped count). Parameters are the template's filter values, e.g. {\"DB_USER\":\"ROOT\"}. The same report is available in the QubeSight UI under Reports. The result reports total, returned, truncated and the effective window (from, to); when truncated is true the list is incomplete — narrow the window or filters, or page with offset=next_offset.",
+      "name": "run_report",
+      "roles": [
+        "auditor",
+        "analyst",
+        "dba"
+      ],
+      "title": "Run a report",
+      "write": false
+    },
+    {
+      "automatic_allowed": false,
+      "description": "The Security dashboard numbers for a time range: failed logins, brute force, SQL injection patterns, privilege changes, data leak / tampering, malicious procedures and other detections, plus threat-analytics signal counts. Counts are exact for the returned window (from, to).",
+      "name": "security_overview",
+      "roles": [
+        "auditor",
+        "analyst",
+        "dba"
+      ],
+      "title": "Security dashboard overview",
+      "write": false
+    },
+    {
+      "automatic_allowed": false,
+      "description": "The events behind one Security dashboard detection, with full SQL, user, client and server. Required key, one of: brute_force, failed_logins, sqli_probing, sqli_exploitation, sqli_data, sqli_command, sqli_side_channel, data_tampering, schema_tampering, malicious_proc, priv_esc, xss, data_leak, dos, alert. The result reports total, returned, truncated and the effective window (from, to); when truncated is true the list is incomplete — narrow the window or filters, or page with offset=next_offset.",
+      "name": "security_events",
+      "roles": [
+        "auditor",
+        "analyst",
+        "dba"
+      ],
+      "title": "Events behind a security detection",
+      "write": false
+    },
+    {
+      "automatic_allowed": false,
+      "description": "Threat-analytics signals (rule hits and never-seen SQL templates) with severity, entity (user, client, database) and evidence. Filter by severity (high, medium, low, info), kind (rule, novelty), entity. The result reports total, returned, truncated and the effective window (from, to); when truncated is true the list is incomplete — narrow the window or filters, or page with offset=next_offset.",
+      "name": "threat_signals",
+      "roles": [
+        "auditor",
+        "analyst",
+        "dba"
+      ],
+      "title": "Threat analytics signals",
+      "write": false
+    },
+    {
+      "automatic_allowed": false,
+      "description": "Investigate one database activity (e.g. an event from security_events): collects the timeline around it for the same user/client, the same session, how it differs from the user's last 14 days (new client, program, database, operation class), sensitive objects touched, change-ticket matches and threat signals; with assess=true QubeSight's configured model adds a verdict (benign / suspicious / malicious / needs_more_info) whose findings cite the evidence ids. Time-bounded by design: the timeline is time ± window_minutes (at most 1440) and the baseline is the 14 days before the event; it takes no from/to.",
+      "name": "investigate_activity",
+      "roles": [
+        "auditor",
+        "analyst",
+        "dba"
+      ],
+      "title": "Investigate an activity",
+      "write": false
+    },
+    {
+      "automatic_allowed": false,
+      "description": "The whole story of one database session around an event: connect, statements in execution order with the gap to the previous one, errors, identity switches (SET ROLE, EXECUTE AS) and disconnect; counts, duration, user / effective user, client, program, server, sensitive objects touched, and phases (long sessions are folded at long pauses). Keyed by server + session_id around time (± 24 h; a reused id is cut at its connect/disconnect records); without a session id give user and client. Returns the first page of events (limit, at most 500); it takes no from/to.",
+      "name": "session_timeline",
+      "roles": [
+        "auditor",
+        "analyst",
+        "dba"
+      ],
+      "title": "Timeline of one database session",
+      "write": false
+    },
+    {
+      "automatic_allowed": false,
+      "description": "QubeSight alerts (rule hits sent to e-mail/syslog/SIEM) with status, severity, rule and evidence. Filter by status (open, acknowledged, resolved), severity, text and time: an alert matches when it was active in the window (last seen after from, first seen before to). The result reports total, returned, truncated and the effective window (from, to); when truncated is true the list is incomplete — narrow the window or filters, or page with offset=next_offset.",
+      "name": "list_alerts",
+      "roles": [
+        "auditor",
+        "analyst",
+        "dba"
+      ],
+      "title": "List alerts",
+      "write": false
+    },
+    {
+      "automatic_allowed": false,
+      "description": "Tables and columns classified as sensitive (national ID, card number, health, salary…) with the regulation, the evidence and who accessed them. This is the current catalog: without a window it lists every finding; from/to/hours keep only findings seen in that window (last seen after from, first seen before to). The result reports total, returned, truncated and the effective window (from, to); when truncated is true the list is incomplete — narrow the window or filters, or page with offset=next_offset.",
+      "name": "sensitive_data",
+      "roles": [
+        "auditor",
+        "analyst",
+        "dba"
+      ],
+      "title": "Sensitive data findings",
+      "write": false
+    },
+    {
+      "automatic_allowed": false,
+      "description": "QubeSight alert rules (id, name, kind, enabled, severity, built-in, params, channel ids). Use the id with update_alert_rule or test_alert_rule.",
+      "name": "list_alert_rules",
+      "roles": [
+        "auditor",
+        "analyst",
+        "dba"
+      ],
+      "title": "List alert rules",
+      "write": false
+    },
+    {
+      "automatic_allowed": false,
+      "description": "Existing notification channels (id, name, type, enabled) that an alert rule can be attached to. Channels cannot be created here.",
+      "name": "list_notification_channels",
+      "roles": [
+        "auditor",
+        "analyst",
+        "dba"
+      ],
+      "title": "List notification channels",
+      "write": false
+    },
+    {
+      "automatic_allowed": false,
+      "description": "Evaluate an UNSAVED alert rule definition (same fields as create_alert_rule) over the last N hours without creating anything: what it would have matched (e.g. yesterday's SQL injection attempts). Side-effect free.",
+      "name": "preview_alert_rule",
+      "roles": [
+        "analyst",
+        "dba"
+      ],
+      "title": "Preview an alert rule on past events",
+      "write": false
+    },
+    {
+      "automatic_allowed": false,
+      "description": "Run an existing alert rule (id from list_alert_rules) over a past range without raising alerts (backtest). Default last 48 hours.",
+      "name": "test_alert_rule",
+      "roles": [
+        "analyst",
+        "dba"
+      ],
+      "title": "Test an existing alert rule on past events",
+      "write": false
+    },
+    {
+      "automatic_allowed": false,
+      "description": "Propose a NEW QubeSight alert rule (detection + notification policy). Nothing is created until the user confirms. Kind \"security_detection\" alerts on Security dashboard detections: params {detector: sqli_any|sqli_exploitation|sqli_data|sqli_command|sqli_probing|sqli_side_channel|data_tampering|schema_tampering|malicious_proc|priv_esc, threshold (events per window, 1 = every event), window_minutes, group_by: user_ip|user|ip, followed_by: \"\"|tampering, follow_minutes}. Other kinds: see the alert rule catalog (login_burst {threshold, window_minutes}, priv_change, audit_disable, object_op {ops, min_level}, mass_read …). channel_ids must be existing channels (list_notification_channels). Use preview_alert_rule first to show what it would have matched.",
+      "name": "create_alert_rule",
+      "roles": [
+        "auditor",
+        "analyst",
+        "dba"
+      ],
+      "title": "Propose a new alert rule",
+      "write": true
+    },
+    {
+      "automatic_allowed": false,
+      "description": "Propose a change to an existing alert rule: name, description, severity, params (merged into the current params; keys are never removed), enabled (enable/disable), add_channel_ids (attach existing notification channels; nothing is detached), dedupe/renotify minutes. The rule kind cannot change and rules cannot be deleted. Nothing changes until the user confirms.",
+      "name": "update_alert_rule",
+      "roles": [
+        "auditor",
+        "analyst",
+        "dba"
+      ],
+      "title": "Propose a change to an alert rule",
+      "write": true
+    },
+    {
+      "automatic_allowed": false,
+      "description": "Propose a NEW saved report in Reports: a copy of an existing report template (base_report, e.g. the report name returned by ask_activity or list_reports) with saved filters (params, e.g. {\"DB_USER\":\"QS_ATA_WEB\"} or the params list from ask_activity's report) and a default time range (1h, 24h, 7d, 30d or 1y; there is no all-time range). Never overwrites an existing report. Nothing is created until the user confirms.",
+      "name": "create_saved_report",
+      "roles": [
+        "auditor",
+        "analyst",
+        "dba"
+      ],
+      "title": "Propose a saved report",
+      "write": true
+    },
+    {
+      "automatic_allowed": false,
+      "description": "Propose a NEW scheduled report e-mail delivery (Enterprise): report_name, params (filters), window (last_24h, last_7d, last_30d, previous_day, previous_week, previous_month), schedule {kind: daily|weekly|monthly, hour, minute, weekdays [1-7], month_day}, recipients (e-mail addresses), formats (csv, pdf, link). Created DISABLED unless enabled=true. Nothing is created until the user confirms.",
+      "name": "create_report_delivery",
+      "roles": [
+        "auditor",
+        "analyst",
+        "dba"
+      ],
+      "title": "Propose a scheduled report delivery",
+      "write": true
+    },
+    {
+      "automatic_allowed": true,
+      "description": "Propose opening one QubeSight ticket per PERSON behind suspicious database activity and mailing each person (Enterprise). Give alert_ids (from the alerts list) or accounts [{db_user, server, note}]. The directory resolves each account to a person; accounts that cannot be resolved are looked up in LDAP automatically when LDAP is configured (the user sees the mark LDAP on the confirm card); accounts still unresolved are listed and not mailed (the user types their address on the Tickets screen). Optional lang (tr|en) sets the ticket mail language. Open tickets for the same person are reused, not duplicated. Nothing is created or mailed until the user confirms.",
+      "name": "open_person_tickets",
+      "roles": [
+        "analyst",
+        "dba"
+      ],
+      "title": "Propose person tickets by mail",
+      "write": true
+    },
+    {
+      "automatic_allowed": false,
+      "description": "Propose DRAFT masking rules (Enterprise, data_masking) for columns from the masking suggestions list (the suggestions in the trigger data or GET masking suggestions): give rules [{target_id, db, schema, table, column, func?}] exactly as listed there; func is optional (full|partial|email|random|year|null; default = the suggested function). At most 50 rules. A person approves creating the drafts; drafts are never applied by this: applying masking stays a person's action with preview on Sensitive data -\u003e Masking.",
+      "name": "propose_masking_rules",
+      "roles": [
+        "auditor",
+        "analyst",
+        "dba"
+      ],
+      "title": "Propose draft masking rules",
+      "write": true
+    }
+  ]
+}

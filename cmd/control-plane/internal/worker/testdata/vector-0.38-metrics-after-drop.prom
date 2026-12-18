@@ -1,0 +1,296 @@
+# HELP vector_buffer_byte_size buffer_byte_size
+# TYPE vector_buffer_byte_size gauge
+vector_buffer_byte_size{buffer_type="memory",component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",stage="0"} 0 1794989919316
+vector_buffer_byte_size{buffer_type="memory",component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",stage="0"} 0 1794989919316
+# HELP vector_buffer_events buffer_events
+# TYPE vector_buffer_events gauge
+vector_buffer_events{buffer_type="memory",component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",stage="0"} 0 1794989919316
+vector_buffer_events{buffer_type="memory",component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",stage="0"} 0 1794989919316
+# HELP vector_buffer_max_event_size buffer_max_event_size
+# TYPE vector_buffer_max_event_size gauge
+vector_buffer_max_event_size{buffer_type="memory",component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",stage="0"} 500 1794989919316
+vector_buffer_max_event_size{buffer_type="memory",component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",stage="0"} 500 1794989919316
+# HELP vector_buffer_received_bytes_total buffer_received_bytes_total
+# TYPE vector_buffer_received_bytes_total counter
+vector_buffer_received_bytes_total{buffer_type="memory",component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",stage="0"} 2898893 1794989919316
+vector_buffer_received_bytes_total{buffer_type="memory",component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",stage="0"} 2384732 1794989919316
+# HELP vector_buffer_received_events_total buffer_received_events_total
+# TYPE vector_buffer_received_events_total counter
+vector_buffer_received_events_total{buffer_type="memory",component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",stage="0"} 4000 1794989919316
+vector_buffer_received_events_total{buffer_type="memory",component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",stage="0"} 2425 1794989919316
+# HELP vector_buffer_send_duration_seconds buffer_send_duration_seconds
+# TYPE vector_buffer_send_duration_seconds histogram
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="0.015625",stage="0"} 4000 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="0.03125",stage="0"} 4000 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="0.0625",stage="0"} 4000 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="0.125",stage="0"} 4000 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="0.25",stage="0"} 4000 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="0.5",stage="0"} 4000 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="1",stage="0"} 4000 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="2",stage="0"} 4000 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="4",stage="0"} 4000 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="8",stage="0"} 4000 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="16",stage="0"} 4000 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="32",stage="0"} 4000 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="64",stage="0"} 4000 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="128",stage="0"} 4000 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="256",stage="0"} 4000 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="512",stage="0"} 4000 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="1024",stage="0"} 4000 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="2048",stage="0"} 4000 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="4096",stage="0"} 4000 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="+Inf",stage="0"} 4000 1794989919316
+vector_buffer_send_duration_seconds_sum{buffer_type="memory",component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",stage="0"} 0.07451869199999987 1794989919316
+vector_buffer_send_duration_seconds_count{buffer_type="memory",component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",stage="0"} 4000 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="0.015625",stage="0"} 42 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="0.03125",stage="0"} 42 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="0.0625",stage="0"} 42 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="0.125",stage="0"} 42 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="0.25",stage="0"} 42 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="0.5",stage="0"} 42 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="1",stage="0"} 42 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="2",stage="0"} 42 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="4",stage="0"} 42 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="8",stage="0"} 42 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="16",stage="0"} 42 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="32",stage="0"} 42 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="64",stage="0"} 42 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="128",stage="0"} 42 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="256",stage="0"} 42 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="512",stage="0"} 42 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="1024",stage="0"} 42 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="2048",stage="0"} 42 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="4096",stage="0"} 42 1794989919316
+vector_buffer_send_duration_seconds_bucket{buffer_type="memory",component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="+Inf",stage="0"} 42 1794989919316
+vector_buffer_send_duration_seconds_sum{buffer_type="memory",component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",stage="0"} 0.003971750999999999 1794989919316
+vector_buffer_send_duration_seconds_count{buffer_type="memory",component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",stage="0"} 42 1794989919316
+# HELP vector_buffer_sent_bytes_total buffer_sent_bytes_total
+# TYPE vector_buffer_sent_bytes_total counter
+vector_buffer_sent_bytes_total{buffer_type="memory",component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",stage="0"} 2384732 1794989919316
+vector_buffer_sent_bytes_total{buffer_type="memory",component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",stage="0"} 2898893 1794989919316
+# HELP vector_buffer_sent_events_total buffer_sent_events_total
+# TYPE vector_buffer_sent_events_total counter
+vector_buffer_sent_events_total{buffer_type="memory",component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",stage="0"} 4000 1794989919316
+vector_buffer_sent_events_total{buffer_type="memory",component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",stage="0"} 2425 1794989919316
+# HELP vector_build_info build_info
+# TYPE vector_build_info gauge
+vector_build_info{arch="aarch64",debug="false",host="5fb2b871091d",revision="ea0ec6f 2024-05-07 14:34:39.794027186",rust_version="1.77",version="0.38.0"} 1 1794989919316
+# HELP vector_component_discarded_events_total component_discarded_events_total
+# TYPE vector_component_discarded_events_total counter
+vector_component_discarded_events_total{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",intentional="false"} 1916 1794989919316
+# HELP vector_component_errors_total component_errors_total
+# TYPE vector_component_errors_total counter
+vector_component_errors_total{component_id="out",component_kind="sink",component_type="kafka",error_type="request_failed",host="5fb2b871091d",stage="sending"} 1916 1794989919316
+# HELP vector_component_received_bytes component_received_bytes
+# TYPE vector_component_received_bytes histogram
+vector_component_received_bytes_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="0.015625",mode="tcp"} 0 1794989919316
+vector_component_received_bytes_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="0.03125",mode="tcp"} 0 1794989919316
+vector_component_received_bytes_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="0.0625",mode="tcp"} 0 1794989919316
+vector_component_received_bytes_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="0.125",mode="tcp"} 0 1794989919316
+vector_component_received_bytes_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="0.25",mode="tcp"} 0 1794989919316
+vector_component_received_bytes_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="0.5",mode="tcp"} 0 1794989919316
+vector_component_received_bytes_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="1",mode="tcp"} 0 1794989919316
+vector_component_received_bytes_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="2",mode="tcp"} 0 1794989919316
+vector_component_received_bytes_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="4",mode="tcp"} 0 1794989919316
+vector_component_received_bytes_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="8",mode="tcp"} 0 1794989919316
+vector_component_received_bytes_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="16",mode="tcp"} 0 1794989919316
+vector_component_received_bytes_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="32",mode="tcp"} 0 1794989919316
+vector_component_received_bytes_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="64",mode="tcp"} 4000 1794989919316
+vector_component_received_bytes_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="128",mode="tcp"} 4000 1794989919316
+vector_component_received_bytes_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="256",mode="tcp"} 4000 1794989919316
+vector_component_received_bytes_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="512",mode="tcp"} 4000 1794989919316
+vector_component_received_bytes_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="1024",mode="tcp"} 4000 1794989919316
+vector_component_received_bytes_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="2048",mode="tcp"} 4000 1794989919316
+vector_component_received_bytes_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="4096",mode="tcp"} 4000 1794989919316
+vector_component_received_bytes_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="+Inf",mode="tcp"} 4000 1794989919316
+vector_component_received_bytes_sum{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",mode="tcp"} 222893 1794989919316
+vector_component_received_bytes_count{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",mode="tcp"} 4000 1794989919316
+# HELP vector_component_received_bytes_total component_received_bytes_total
+# TYPE vector_component_received_bytes_total counter
+vector_component_received_bytes_total{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",protocol="tcp"} 162893 1794989919316
+vector_component_received_bytes_total{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",protocol="internal"} 2112796 1794989919316
+# HELP vector_component_received_event_bytes_total component_received_event_bytes_total
+# TYPE vector_component_received_event_bytes_total counter
+vector_component_received_event_bytes_total{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d"} 634878 1794989919316
+vector_component_received_event_bytes_total{component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d"} 2385855 1794989919316
+vector_component_received_event_bytes_total{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d"} 2114255 1794989919316
+vector_component_received_event_bytes_total{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",mode="tcp"} 222893 1794989919316
+# HELP vector_component_received_events_count component_received_events_count
+# TYPE vector_component_received_events_count histogram
+vector_component_received_events_count_bucket{component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="0.015625"} 0 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="0.03125"} 0 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="0.0625"} 0 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="0.125"} 0 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="0.25"} 0 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="0.5"} 0 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="1"} 0 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="2"} 0 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="4"} 0 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="8"} 0 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="16"} 0 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="32"} 1 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="64"} 42 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="128"} 42 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="256"} 42 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="512"} 42 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="1024"} 42 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="2048"} 42 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="4096"} 42 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",le="+Inf"} 42 1794989919316
+vector_component_received_events_count_sum{component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d"} 2425 1794989919316
+vector_component_received_events_count_count{component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d"} 42 1794989919316
+vector_component_received_events_count_bucket{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="0.015625"} 0 1794989919316
+vector_component_received_events_count_bucket{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="0.03125"} 0 1794989919316
+vector_component_received_events_count_bucket{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="0.0625"} 0 1794989919316
+vector_component_received_events_count_bucket{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="0.125"} 0 1794989919316
+vector_component_received_events_count_bucket{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="0.25"} 0 1794989919316
+vector_component_received_events_count_bucket{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="0.5"} 0 1794989919316
+vector_component_received_events_count_bucket{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="1"} 4000 1794989919316
+vector_component_received_events_count_bucket{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="2"} 4000 1794989919316
+vector_component_received_events_count_bucket{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="4"} 4000 1794989919316
+vector_component_received_events_count_bucket{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="8"} 4000 1794989919316
+vector_component_received_events_count_bucket{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="16"} 4000 1794989919316
+vector_component_received_events_count_bucket{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="32"} 4000 1794989919316
+vector_component_received_events_count_bucket{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="64"} 4000 1794989919316
+vector_component_received_events_count_bucket{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="128"} 4000 1794989919316
+vector_component_received_events_count_bucket{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="256"} 4000 1794989919316
+vector_component_received_events_count_bucket{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="512"} 4000 1794989919316
+vector_component_received_events_count_bucket{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="1024"} 4000 1794989919316
+vector_component_received_events_count_bucket{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="2048"} 4000 1794989919316
+vector_component_received_events_count_bucket{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="4096"} 4000 1794989919316
+vector_component_received_events_count_bucket{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",le="+Inf"} 4000 1794989919316
+vector_component_received_events_count_sum{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d"} 4000 1794989919316
+vector_component_received_events_count_count{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d"} 4000 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="0.015625"} 0 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="0.03125"} 0 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="0.0625"} 0 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="0.125"} 0 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="0.25"} 0 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="0.5"} 0 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="1"} 0 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="2"} 0 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="4"} 0 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="8"} 0 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="16"} 0 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="32"} 1 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="64"} 42 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="128"} 42 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="256"} 42 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="512"} 42 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="1024"} 42 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="2048"} 42 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="4096"} 42 1794989919316
+vector_component_received_events_count_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="+Inf"} 42 1794989919316
+vector_component_received_events_count_sum{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d"} 2425 1794989919316
+vector_component_received_events_count_count{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d"} 42 1794989919316
+# HELP vector_component_received_events_total component_received_events_total
+# TYPE vector_component_received_events_total counter
+vector_component_received_events_total{component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d"} 2425 1794989919316
+vector_component_received_events_total{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d"} 2425 1794989919316
+vector_component_received_events_total{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d"} 4000 1794989919316
+vector_component_received_events_total{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",mode="tcp"} 4000 1794989919316
+# HELP vector_component_sent_bytes_total component_sent_bytes_total
+# TYPE vector_component_sent_bytes_total counter
+vector_component_sent_bytes_total{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d",protocol="kafka"} 155893 1794989919316
+vector_component_sent_bytes_total{component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d",protocol="http"} 0 1794989919316
+# HELP vector_component_sent_event_bytes_total component_sent_event_bytes_total
+# TYPE vector_component_sent_event_bytes_total counter
+vector_component_sent_event_bytes_total{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",output="_default"} 2385855 1794989919316
+vector_component_sent_event_bytes_total{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",output="_default"} 634878 1794989919316
+vector_component_sent_event_bytes_total{component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d"} 0 1794989919316
+vector_component_sent_event_bytes_total{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d"} 155893 1794989919316
+# HELP vector_component_sent_events_total component_sent_events_total
+# TYPE vector_component_sent_events_total counter
+vector_component_sent_events_total{component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d"} 0 1794989919316
+vector_component_sent_events_total{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",output="_default"} 2425 1794989919316
+vector_component_sent_events_total{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",output="_default"} 4000 1794989919316
+vector_component_sent_events_total{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d"} 1000 1794989919316
+# HELP vector_internal_metrics_cardinality internal_metrics_cardinality
+# TYPE vector_internal_metrics_cardinality gauge
+vector_internal_metrics_cardinality{host="5fb2b871091d"} 60 1794989919316
+# HELP vector_internal_metrics_cardinality_total internal_metrics_cardinality_total
+# TYPE vector_internal_metrics_cardinality_total counter
+vector_internal_metrics_cardinality_total{host="5fb2b871091d"} 60 1794989919316
+# HELP vector_kafka_produced_messages_bytes_total kafka_produced_messages_bytes_total
+# TYPE vector_kafka_produced_messages_bytes_total counter
+vector_kafka_produced_messages_bytes_total{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d"} 155893 1794989919316
+# HELP vector_kafka_produced_messages_total kafka_produced_messages_total
+# TYPE vector_kafka_produced_messages_total counter
+vector_kafka_produced_messages_total{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d"} 1000 1794989919316
+# HELP vector_kafka_queue_messages kafka_queue_messages
+# TYPE vector_kafka_queue_messages gauge
+vector_kafka_queue_messages{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d"} 1084 1794989919316
+# HELP vector_kafka_queue_messages_bytes kafka_queue_messages_bytes
+# TYPE vector_kafka_queue_messages_bytes gauge
+vector_kafka_queue_messages_bytes{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d"} 170179 1794989919316
+# HELP vector_kafka_requests_bytes_total kafka_requests_bytes_total
+# TYPE vector_kafka_requests_bytes_total counter
+vector_kafka_requests_bytes_total{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d"} 234819 1794989919316
+# HELP vector_kafka_requests_total kafka_requests_total
+# TYPE vector_kafka_requests_total counter
+vector_kafka_requests_total{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d"} 839 1794989919316
+# HELP vector_kafka_responses_bytes_total kafka_responses_bytes_total
+# TYPE vector_kafka_responses_bytes_total counter
+vector_kafka_responses_bytes_total{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d"} 45723 1794989919316
+# HELP vector_kafka_responses_total kafka_responses_total
+# TYPE vector_kafka_responses_total counter
+vector_kafka_responses_total{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d"} 839 1794989919316
+# HELP vector_open_connections open_connections
+# TYPE vector_open_connections gauge
+vector_open_connections{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d"} 0 1794989919316
+# HELP vector_source_lag_time_seconds source_lag_time_seconds
+# TYPE vector_source_lag_time_seconds histogram
+vector_source_lag_time_seconds_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="0.015625"} 4000 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="0.03125"} 4000 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="0.0625"} 4000 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="0.125"} 4000 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="0.25"} 4000 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="0.5"} 4000 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="1"} 4000 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="2"} 4000 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="4"} 4000 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="8"} 4000 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="16"} 4000 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="32"} 4000 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="64"} 4000 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="128"} 4000 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="256"} 4000 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="512"} 4000 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="1024"} 4000 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="2048"} 4000 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="4096"} 4000 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d",le="+Inf"} 4000 1794989919316
+vector_source_lag_time_seconds_sum{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d"} 0.02100000000000001 1794989919316
+vector_source_lag_time_seconds_count{component_id="in",component_kind="source",component_type="socket",host="5fb2b871091d"} 4000 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="0.015625"} 2425 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="0.03125"} 2425 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="0.0625"} 2425 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="0.125"} 2425 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="0.25"} 2425 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="0.5"} 2425 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="1"} 2425 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="2"} 2425 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="4"} 2425 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="8"} 2425 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="16"} 2425 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="32"} 2425 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="64"} 2425 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="128"} 2425 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="256"} 2425 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="512"} 2425 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="1024"} 2425 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="2048"} 2425 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="4096"} 2425 1794989919316
+vector_source_lag_time_seconds_bucket{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d",le="+Inf"} 2425 1794989919316
+vector_source_lag_time_seconds_sum{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d"} 2.1559999999999278 1794989919316
+vector_source_lag_time_seconds_count{component_id="qs_internal_metrics",component_kind="source",component_type="internal_metrics",host="5fb2b871091d"} 2425 1794989919316
+# HELP vector_started_total started_total
+# TYPE vector_started_total counter
+vector_started_total{host="5fb2b871091d"} 1 1794989919316
+# HELP vector_uptime_seconds uptime_seconds
+# TYPE vector_uptime_seconds gauge
+vector_uptime_seconds{host="5fb2b871091d"} 420 1794989919316
+# HELP vector_utilization utilization
+# TYPE vector_utilization gauge
+vector_utilization{component_id="out",component_kind="sink",component_type="kafka",host="5fb2b871091d"} 0.00000004257786886453824 1794989919316
+vector_utilization{component_id="qs_metrics_out",component_kind="sink",component_type="prometheus_exporter",host="5fb2b871091d"} 0.0000044244639440534234 1794989919316

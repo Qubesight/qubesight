@@ -1,0 +1,6 @@
+## drift err=false
+## exemption err=false
+## drift err=false
+masking|drift|1 | Maske kaldırılmış ya da değiştirilmiş: crm.dbo.customer.card_no (CRM) | Mask removed or changed: crm.dbo.customer.card_no (CRM) | QubeSight'ın uyguladığı maske veritabanı kataloğunda bulunamadı (mask removed). Biri maskeyi kaldırmış ya da sütun değişmiş olabilir.
+## exemption err=false
+masking|exemption|tg-1|report_user|UNMASK|crm | Yeni maskesiz görme yetkisi: report_user (CRM) | New unmasked-access grant: report_user (CRM) | report_user artık maskeli sütunları maskesiz görebilir (UNMASK, kapsam database crm).

@@ -1,0 +1,20 @@
+# QubeSight ClickHouse server (log database): the vendor image of the locked digest (deploy/images.lock, row clickhouse/clickhouse-server) with the Ubuntu security
+# update of exactly the glibc packages, nothing else. The ClickHouse binary links glibc dynamically (ldd /usr/bin/clickhouse: libc.so.6, libm, libpthread, librt,
+# libdl and ld-linux from the system; the running server maps exactly these files), so the fixed libraries are what the server really runs. ClickHouse itself is
+# not touched: the data directory of an installation on the vendor image opens unchanged (same version, same binary).
+# The versions are pinned: a package that is not available in that version fails the build instead of silently shipping the unfixed one. Built once by
+# scripts/release/make-own-images.sh; its identity is the signed record, not a row of deploy/images.lock.
+ARG CH_IMAGE
+FROM ${CH_IMAGE}
+ARG LIBC_VERSION=2.35-0ubuntu3.19
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends --only-upgrade "libc6=${LIBC_VERSION}" "libc-bin=${LIBC_VERSION}"; \
+    test "$(dpkg-query -W -f='${Version}' libc6)" = "${LIBC_VERSION}"; \
+    test "$(dpkg-query -W -f='${Version}' libc-bin)" = "${LIBC_VERSION}"; \
+    apt-get clean; rm -rf /var/lib/apt/lists/*; \
+    mkdir -p /usr/share/doc/qubesight-image /usr/share/licenses/qubesight; \
+    dpkg-query -W -f='${binary:Package} ${Version}\n' | sort > /usr/share/doc/qubesight-image/os-packages.txt; \
+    test -s /usr/share/doc/qubesight-image/os-packages.txt
+COPY NOTICE.txt /usr/share/licenses/qubesight/NOTICE.txt
+LABEL org.opencontainers.image.title="qubesight-log-db" org.opencontainers.image.licenses="Apache-2.0"

@@ -1,0 +1,261 @@
+tags:
+  - name: MCP server
+    description: |
+      QubeSight as a Model Context Protocol (MCP) server (Enterprise). AI assistants that speak MCP (Claude, ChatGPT, Copilot, IDE
+      agents) connect to `POST /api/v1/mcp` with a personal API key (`Authorization: Bearer qsk_…`) and query audited database
+      activity through read-only tools: `ask_activity`, `list_reports`, `run_report`, `security_overview`, `security_events`, `investigate_activity`,
+      `session_timeline`,
+      `threat_signals`, `list_alerts`, `sensitive_data`, `list_alert_rules`, `list_notification_channels`, `preview_alert_rule`,
+      `test_alert_rule`.
+
+      Write tools (2.0.96) are listed and callable only with a key created with `write: true` (scope `mcp_write`; off by default,
+      older keys stay read-only): `create_alert_rule`, `update_alert_rule` (params merged, channels only added, enable/disable),
+      `create_saved_report` (append only), `create_report_delivery` (disabled unless asked). They never change anything: each returns a
+      `proposal_id` and a summary the client must show to the user. There is no tool that applies a proposal and no approval token is
+      returned to the MCP client (2.0.107): the key's owner approves or rejects it in the console (Settings → Assistant → MCP access →
+      Pending changes, `GET /api/v1/analysis/mcp/proposals` and `POST /api/v1/analysis/mcp/proposals/{id}/decision`; browser session only,
+      bound to the exact proposal content, 15 minutes, single use), and it is applied as that user through the same role decision as the
+      UI. `cancel_change` (by `proposal_id`) lets the client drop its own pending proposal.
+      Nothing can be deleted; Guardium, ingest and pipeline policies are out of scope. Audit: `ai_change_proposed`, `ai_change_applied`
+      ("proposed via MCP key <prefix>, approved in the console by <user>") and the target endpoint's own record.
+
+      Transport: MCP Streamable HTTP, JSON responses only (no server-sent stream; GET is 405). Protocol versions 2025-11-25,
+      2025-06-18, 2025-03-26 and 2024-11-05. Requests with an `Origin` header from another host are rejected (DNS-rebinding
+      protection).
+
+      Security: a tool never opens a new data path. Each tool runs a documented endpoint internally with the caller's own account and
+      the same role / capability / segregation-of-duties decision as the UI, so a role sees through MCP exactly what it sees on screen.
+      API keys are accepted only on this endpoint, are tied to their owner's live account (disabled, locked or must-change-password
+      accounts are refused), expire (1–365 days) and are stored as SHA-256 hashes. Every tool call writes an `mcp_tool_called`
+      self-audit record (argument names, duration, key prefix, data policy; no result data). At most two concurrent tool calls per user.
+
+      Data policy (2.0.98): every tool result passes through the key's data policy before it leaves the server — `smart` (default for
+      every key, including keys created before 2.0.98): each SQL value becomes a type token (`'<TCKN>'`, `'<EMAIL>'`, `<NUM>`,
+      `'<TEXT len=8 contains: quote, OR>'`), equal values share `#n` so tautologies stay visible, and `<field>_signals` lists attack
+      traces; `strict`: SQL text is withheld (operation, objects, length and signals only); `open`: values as stored (admin only). The
+      result carries `masking: {policy, statements, signals, note}` and tool descriptions tell the model not to guess masked values.
+      Stored as an `api_keys.scopes` entry `data:open` / `data:strict` (none = smart).
+paths:
+  /api/v1/mcp:
+    post:
+      tags: [MCP server]
+      operationId: mcpRPC
+      summary: MCP JSON-RPC endpoint (Streamable HTTP)
+      description: |
+        One JSON-RPC 2.0 message (or a batch of up to 20). Methods: `initialize`, `ping`, `tools/list`, `tools/call`,
+        `resources/list`, `prompts/list` (both empty). Notifications (no `id`) are accepted with 202 and no body. A tool failure is
+        a normal result with `isError: true`; protocol errors use JSON-RPC error codes (-32700 parse, -32600 invalid request,
+        -32601 unknown method, -32602 invalid params).
+
+        Auth: personal API key (`Authorization: Bearer qsk_…`) or a browser session (cookie + CSRF). Enterprise edition
+        (403 `enterprise_required`). Roles: admin, analyst, dba, auditor; per-tool access follows the wrapped endpoint.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [jsonrpc, method]
+              properties:
+                jsonrpc: {type: string, enum: ['2.0']}
+                id: {description: Request id (string or number); absent for notifications.}
+                method: {type: string}
+                params: {type: object}
+      responses:
+        '200':
+          description: JSON-RPC response (or an array for a batch).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  jsonrpc: {type: string}
+                  id: {}
+                  result: {type: object}
+                  error:
+                    type: object
+                    properties:
+                      code: {type: integer}
+                      message: {type: string}
+        '202':
+          description: Notification accepted (no body).
+        '400':
+          description: Unparseable JSON-RPC message (JSON-RPC error body).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/mcp/keys:
+    get:
+      tags: [MCP server]
+      operationId: mcpListKeys
+      summary: List my MCP API keys (admin with all=1 lists everyone's)
+      description: |
+        Keys without their secret (prefix only), with expiry, last use and revocation. `all=1` is honoured for admins only.
+
+        Roles: admin, analyst, dba, auditor (access_manager 403).
+      parameters:
+        - name: all
+          in: query
+          schema: {type: string, enum: ['1']}
+      responses:
+        '200':
+          description: Keys.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  keys:
+                    type: array
+                    items: {$ref: '#/components/schemas/MCPKey'}
+                  enterprise: {type: boolean}
+                  endpoint: {type: string}
+                  all: {type: boolean}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [MCP server]
+      operationId: mcpCreateKey
+      summary: Create a personal MCP API key (Enterprise)
+      description: |
+        Returns the key (`qsk_…`) once; only its SHA-256 hash is stored. At most 10 active keys per user (409). The key acts as its
+        owner and is accepted only on `/api/v1/mcp`.
+
+        Side effects: writes an `mcp_key_created` self-audit record. Enterprise edition (403 `enterprise_required`).
+
+        Roles: admin, analyst, dba, auditor (access_manager 403).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {type: string, maxLength: 80}
+                expires_days: {type: integer, minimum: 1, maximum: 365, default: 90}
+                write: {type: boolean, default: false, description: 'Adds the mcp_write scope: the key may propose and confirm create/update changes (never deletes).'}
+                data_policy: {type: string, enum: [open, smart, strict], default: smart, description: 'What the model may see in tool results. `open` (unmasked) only for admins (403 otherwise).'}
+      responses:
+        '201':
+          description: Created; `key` is shown only here.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: {type: integer}
+                  key: {type: string}
+                  prefix: {type: string}
+                  name: {type: string}
+                  expires_at: {type: string, format: date-time}
+                  endpoint: {type: string}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/mcp/keys/{id}:
+    patch:
+      tags: [MCP server]
+      operationId: mcpUpdateKeyDataPolicy
+      summary: Change an MCP key's data policy (own key; admin any key)
+      description: |
+        Sets what the model may see in this key's tool results: `smart` (type tokens instead of SQL values; default), `strict` (no SQL
+        text) or `open` (unmasked; admin only). Takes effect on the key's next call. Revoked keys are 404.
+
+        Side effects: writes an `mcp_key_data_policy_changed` self-audit record (from, to).
+
+        Roles: admin, analyst, dba, auditor (access_manager 403).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - name: id
+          in: path
+          required: true
+          schema: {type: integer}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [data_policy]
+              properties:
+                data_policy: {type: string, enum: [open, smart, strict]}
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  data_policy: {type: string, enum: [open, smart, strict]}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [MCP server]
+      operationId: mcpRevokeKey
+      summary: Revoke an MCP API key (own key; admin any key)
+      description: |
+        The key stops working immediately. Another user's key is 404 for non-admins.
+
+        Side effects: writes an `mcp_key_revoked` self-audit record. Works in every edition.
+
+        Roles: admin, analyst, dba, auditor (access_manager 403).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - name: id
+          in: path
+          required: true
+          schema: {type: integer}
+      responses:
+        '200':
+          description: Revoked.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+components:
+  schemas:
+    MCPKey:
+      type: object
+      properties:
+        id: {type: integer}
+        username: {type: string}
+        name: {type: string}
+        prefix: {type: string}
+        scopes:
+          type: array
+          items: {type: string}
+        data_policy: {type: string, enum: [open, smart, strict], description: Effective data policy (from the scopes; none = smart).}
+        created_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+        last_used_at: {type: string, format: date-time}
+        last_used_ip: {type: string}
+        use_count: {type: integer}
+        revoked_at: {type: string, format: date-time}
+        revoked_by: {type: string}
+        active: {type: boolean}

@@ -1,0 +1,4 @@
+db-stopped status=silent heartbeat=true suspect=true silent=180 expected=15
+silence|db-stopped | Denetim kaydı durdu: PERCONA db-stopped | Audit log stopped: PERCONA db-stopped
+db-alive status=ok heartbeat=true suspect=false silent=0 expected=15
+db-unknown status=ok heartbeat=false suspect=false silent=0 expected=0

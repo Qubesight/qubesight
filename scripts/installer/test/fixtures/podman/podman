@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Sahte podman (yalnız testler): setup.sh'ın Podman denetimi için 'podman info'. FAKE_PODMAN_FAIL=1 → çalışmıyor.
+case "${1:-}" in
+  info)
+    if [ "${FAKE_PODMAN_FAIL:-}" = 1 ]; then echo "Error: unable to connect to Podman socket: no such file or directory" >&2; exit 125; fi
+    echo "5.8.2" ;;
+  --version) echo "podman version 5.8.2" ;;
+esac
+exit 0

@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: BUSL-1.1
+// Copyright (c) FK Labs LLC. Licensed under the Business Source License 1.1; see LICENSE in the repository root.
+
+// archiveMove - Turkish part. Archive move card (src/components/assurance/archive/ArchiveMoveCard.tsx): moves the product-managed archive to the witness node or the company S3.
+
+const archiveMove = {
+  archiveMove: {
+    title: 'Arşivin yeri',
+    positioning: 'Arşiv için ilk tercih şirketinizin kendi S3\'üdür (sistem ekibiniz yönetir). Ürün yönetimli arşiv (MinIO), böyle bir S3\'ü olmayan tek sunuculu kurulumlar içindir; sonradan şirketin S3\'üne taşıyabilirsiniz.',
+    positioningShort: 'Önce şirketin S3\'ü; ürün yönetimli arşiv, S3\'ü olmayan kurulumlar için.',
+    recoWitness: 'Arşiv yalnız {node} üzerinde: o düğüm kapalıyken arşiv okunamaz. Arşivi tanık düğüme taşıyabilirsiniz.',
+    recoDismiss: 'Kapat',
+    toWitness: 'Arşivi tanığa taşı',
+    toS3: 'Arşivi şirket S3\'üne taşı',
+    witnessBoth: 'Tanık düğüm hem tanık hem arşiv olacak.',
+    planBtn: 'Sına (plan)',
+    startBtn: 'Geçişi başlat',
+    cutoverBtn: 'Kesmeyi başlat',
+    rollbackBtn: 'Geri al',
+    retireBtn: 'Eski depoyu kaldır',
+    cancel: 'Vazgeç',
+    close: 'Kapat',
+    needCap: 'Enterprise "immutable_vault" özelliği gerekir (harici S3 için bugün de gerekir).',
+    f_endpoint: 'S3 adresi (host:port)',
+    f_bucket: 'Bucket (Object Lock açık, sürümleme açık)',
+    f_region: 'Bölge',
+    f_access: 'Erişim anahtarı',
+    f_secret: 'Gizli anahtar',
+    f_secure: 'HTTPS',
+    f_backups: 'backups/ önekini de taşı',
+    f_backupsHint: 'Yedekler arşiv kaydı değildir. Seçilmezse eski depoda kalır ve o kaldırılınca gider.',
+    f_dir: 'Tanıktaki arşiv dizini',
+    f_password: 'Parolanız (onay)',
+    f_confirmName: 'Onay için kümenin adını yazın',
+    planTitle: 'Plan',
+    planMoves: 'Neler taşınır',
+    planNot: 'Neler taşınmaz',
+    planTime: 'Tahmini süre {min} dk; arşiv yaklaşık {win} dk okunamaz (raporlar canlı veriyi ve bir not gösterir).',
+    planBlocked: 'Planda engelleyen bir sorun var: önce giderin.',
+    singleCopy: 'Arşiv tek kopyadır. Disk kaybolursa sıcak veride olmayan günler de gider: SFTP\'ye uzak kopya önerilir.',
+    state_planned: 'Planlandı', state_running: 'Kopyalanıyor', state_ready: 'Kesmeye hazır', state_window: 'Kesme penceresi', state_switched: 'Geçildi', state_verifying: 'Doğrulanıyor',
+    state_kept: 'Taşındı, eski depo duruyor', state_retired: 'Eski depo kaldırıldı', state_rolled_back: 'Geri alındı', state_failed: 'Başarısız',
+    startedBy: 'Başlatan: {who}',
+    keepUntil: 'Eski depo {date} tarihine kadar durur.',
+    retiredNote: 'Eski depo {date} tarihinde kaldırıldı.',
+    retiredNoteBy: 'Eski depo {date} tarihinde {who} tarafından kaldırıldı.',
+    progress: '{done} / {total} · {rate}/sn · yaklaşık {eta} kaldı',
+    retireWarn: 'Eski depo (veri dizini) kalıcı olarak silinir. Nesne kilidi API\'yi korur, dosya sistemini değil. Geri alınamaz.',
+    reverseNote: 'Geçişten sonra geri alma, yeni depoda geçişten sonra yazılmış bir şey yoksa eski depoya döner. Varsa açıklamayla reddedilir: eski depo 14 gün değişmeden durur; yeni depoda çalışmaya devam edebilirsiniz (hiçbir şey kaybolmaz) ya da 14 gün içinde geçişten sonra yazılan nesnelerin elle geri kopyalanmasını yöneticinizden isteyebilirsiniz. Ters yönde taşıma 2.0.140\'ta yok.',
+    witnessBothSentence: 'Bu düğüm hem tanık hem arşiv olacak: küme oylarını (Keeper, etcd, kuyruk kopyası) ve değiştirilemez arşivi (kilitli MinIO deposu) birlikte taşır.',
+    placeArchive: 'Arşivi bu düğüme kur',
+    retryBtn: 'Yeniden dene',
+    done: 'Tamam.',
+    capWitness: 'Tanığa taşıma Enterprise küme özelliğidir.',
+  },
+};
+
+export default archiveMove;

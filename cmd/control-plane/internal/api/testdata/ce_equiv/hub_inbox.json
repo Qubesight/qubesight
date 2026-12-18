@@ -1,0 +1,8 @@
+400
+{
+  "detail": "geçersiz karar kaynağı",
+  "detail_en": "invalid decision source",
+  "error": "geçersiz karar kaynağı",
+  "error_en": "invalid decision source",
+  "status": "failed"
+}

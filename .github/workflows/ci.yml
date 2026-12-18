@@ -1,0 +1,137 @@
+# Checks on every push and pull request of the public (Community) repository. Most Go tests are integration tests:
+# disposable PostgreSQL + ClickHouse + MinIO are started with scripts/ci/test-services.sh (the same script works locally:
+# `scripts/ci/test-services.sh up`).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    name: Edition guard and licence headers
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: cmd/control-plane/go.mod
+          cache-dependency-path: cmd/control-plane/go.sum
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: No Enterprise code in this repository (fails on *_ee.go, ee/ directories, the ee build tag)
+        run: node scripts/ci/no-enterprise.cjs
+      - name: The Community build must not be able to compile an Enterprise build
+        working-directory: cmd/control-plane
+        run: |
+          if go build -tags ee ./... 2>/dev/null; then echo "an ee-tagged build succeeded: Enterprise code is present"; exit 1; fi
+      - name: Licence headers
+        run: node scripts/oss/license-header.cjs --check
+
+  backend:
+    name: Backend (Go)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: cmd/control-plane
+    steps:
+      # The runner's disk is small and the ClickHouse test container shares it: a few tests need several GiB of free space
+      # (the benchmark refuses to start below 4096 MiB) and fail by a few MiB when the runner image fills the disk. Free space
+      # taken by toolchains this job does not use, before anything is built or started.
+      - name: Free runner disk space
+        working-directory: /
+        run: |
+          df -h / /mnt 2>/dev/null || df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          docker image prune -af >/dev/null 2>&1 || true
+          df -h / /mnt 2>/dev/null || df -h /
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: cmd/control-plane/go.mod
+          cache-dependency-path: cmd/control-plane/go.sum
+      # One browser-session test uses the UI's puppeteer-core package.
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: UI packages for the browser test
+        run: npm ci --prefix ../../ui
+      - name: Build
+        run: go build ./...
+      - name: Vet
+        run: go vet ./...
+      - name: Test services (PostgreSQL 16, ClickHouse 24.3, MinIO with Object Lock)
+        run: ../../scripts/ci/test-services.sh up >> "$GITHUB_ENV"
+      # Compile every test binary first, so that the timing-sensitive tests (a running ClickHouse statement must be killed within seconds, a
+      # PostgreSQL lock session must be terminated) do not share the runner's CPUs with the compiler.
+      - name: Compile the tests
+        run: go test -count=1 -run '^$' ./... > /dev/null
+      - name: Free disk space before the tests
+        run: df -h /
+      - name: Tests
+        # The packages share the same test databases, so they run one after another (-p 1).
+        env:
+          BROWSER_EXECUTABLE_PATH: /usr/bin/google-chrome
+        run: go test -count=1 -p 1 -timeout 80m ./...
+
+  ui:
+    name: Web UI (Next.js)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci
+      - name: Type check
+        run: npm run check
+      - name: Translations (TR/EN parity)
+        run: npm run check:i18n
+      - name: Tailwind classes that generate no CSS
+        run: npm run check:tailwind
+      - name: Design language
+        run: npm run check:design
+      - name: Third-party notices of the web UI packages are current
+        run: npm run check:notices
+      - name: Hygiene (no private addresses, internal names, secrets; English comments)
+        run: npm run check:oss
+      - name: Unit tests
+        run: npm test
+      - name: Production build
+        run: npm run build
+
+  installer:
+    name: Web installer
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: UI packages (the installer browser test uses puppeteer-core)
+        run: npm ci --prefix ui
+      - name: Installer tests (fake docker)
+        env:
+          BROWSER_EXECUTABLE_PATH: /usr/bin/google-chrome
+        run: npm run test:installer

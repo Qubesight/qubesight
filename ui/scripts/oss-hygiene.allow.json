@@ -1,0 +1,19 @@
+{
+ "comments": [],
+ "findings": {
+  "src/i18n/dictionaries/sensReview.en.ts": {
+   "email": 1
+  },
+  "src/i18n/dictionaries/sensReview.tr.ts": {
+   "email": 1
+  },
+  "src/legal/legalTexts.generated.ts": {
+   "email": 3,
+   "internal-name": 3
+  },
+  "src/lib/vendor.ts": {
+   "email": 1,
+   "internal-name": 1
+  }
+ }
+}

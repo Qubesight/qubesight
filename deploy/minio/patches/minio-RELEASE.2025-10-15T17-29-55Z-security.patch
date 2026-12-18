@@ -1,0 +1,122 @@
+diff --git a/cmd/auth-handler.go b/cmd/auth-handler.go
+--- a/cmd/auth-handler.go
++++ b/cmd/auth-handler.go
+@@ -731,6 +731,12 @@
+ 	case authTypeStreamingSigned, authTypePresigned, authTypeSigned, authTypeStreamingSignedTrailer:
+ 		cred, owner, s3Err = getReqAccessKeyV4(r, region, serviceS3)
+ 	case authTypeStreamingUnsignedTrailer:
++		// QubeSight patch (CVE-2026-41145): the unsigned-trailer body is verified only against a signed Authorization header, so the
++		// identity must come from that header too. Query-string credentials (X-Amz-Credential) are never valid for this payload type
++		// (getReqAccessKeyV4 would prefer them over the signed header); without an Authorization header the request is anonymous.
++		if r.Form.Get(xhttp.AmzCredential) != "" {
++			return ErrAccessDenied
++		}
+ 		cred, owner, s3Err = getReqAccessKeyV4(r, region, serviceS3)
+ 		if s3Err == ErrMissingFields {
+ 			// Could be anonymous. cred + owner is zero value.
+diff --git a/cmd/object-handlers.go b/cmd/object-handlers.go
+--- a/cmd/object-handlers.go
++++ b/cmd/object-handlers.go
+@@ -2242,7 +2242,7 @@
+ 	// if Content-Length is unknown/missing, deny the request
+ 	size := r.ContentLength
+ 	rAuthType := getRequestAuthType(r)
+-	if rAuthType == authTypeStreamingSigned || rAuthType == authTypeStreamingSignedTrailer {
++	if rAuthType == authTypeStreamingSigned || rAuthType == authTypeStreamingSignedTrailer || rAuthType == authTypeStreamingUnsignedTrailer {
+ 		if sizeStr, ok := r.Header[xhttp.AmzDecodedContentLength]; ok {
+ 			if sizeStr[0] == "" {
+ 				writeErrorResponse(ctx, w, errorCodes.ToAPIErr(ErrMissingContentLength), r.URL)
+@@ -2292,6 +2292,13 @@
+ 	case authTypeStreamingSigned, authTypeStreamingSignedTrailer:
+ 		// Initialize stream signature verifier.
+ 		reader, s3Err = newSignV4ChunkedReader(r, rAuthType == authTypeStreamingSignedTrailer)
++		if s3Err != ErrNone {
++			writeErrorResponse(ctx, w, errorCodes.ToAPIErr(s3Err), r.URL)
++			return
++		}
++	case authTypeStreamingUnsignedTrailer:
++		// QubeSight patch (CVE-2026-40344): this auth type fell through without any signature check; verify it like PutObjectHandler.
++		reader, s3Err = newUnsignedV4ChunkedReader(r, true, r.Header.Get(xhttp.Authorization) != "")
+ 		if s3Err != ErrNone {
+ 			writeErrorResponse(ctx, w, errorCodes.ToAPIErr(s3Err), r.URL)
+ 			return
+diff --git a/internal/s3select/csv/reader.go b/internal/s3select/csv/reader.go
+--- a/internal/s3select/csv/reader.go
++++ b/internal/s3select/csv/reader.go
+@@ -20,6 +20,7 @@
+ import (
+ 	"bufio"
+ 	"bytes"
++	"errors"
+ 	"fmt"
+ 	"io"
+ 	"runtime"
+@@ -140,10 +141,24 @@
+ 		}
+ 	}
+ 	// Read until next line.
+-	in, err := r.buf.ReadBytes('\n')
+-	dst = append(dst, in...)
+-	return dst, err
+-}
++	// QubeSight patch (CVE-2026-39414): bounded line read; an object without newlines must not exhaust memory.
++	for {
++		in, err := r.buf.ReadSlice('\n')
++		dst = append(dst, in...)
++		if err == bufio.ErrBufferFull {
++			if len(dst)-skip > maxSelectLineSize {
++				return dst, errSelectLineTooLong
++			}
++			continue
++		}
++		return dst, err
++	}
++}
++
++// maxSelectLineSize bounds one input line for S3 Select (QubeSight patch, CVE-2026-39414).
++const maxSelectLineSize = 64 << 20
++
++var errSelectLineTooLong = errors.New("s3select: input line exceeds 64 MiB")
+ 
+ // csvSplitSize is the size of each block.
+ // Blocks will read this much and find the first following newline.
+diff --git a/internal/s3select/json/preader.go b/internal/s3select/json/preader.go
+--- a/internal/s3select/json/preader.go
++++ b/internal/s3select/json/preader.go
+@@ -20,6 +20,7 @@
+ import (
+ 	"bufio"
+ 	"bytes"
++	"errors"
+ 	"io"
+ 	"runtime"
+ 	"sync"
+@@ -119,10 +120,24 @@
+ 		}
+ 	}
+ 	// Read until next line.
+-	in, err := r.buf.ReadBytes('\n')
+-	dst = append(dst, in...)
+-	return dst, err
+-}
++	// QubeSight patch (CVE-2026-39414): bounded line read; an object without newlines must not exhaust memory.
++	for {
++		in, err := r.buf.ReadSlice('\n')
++		dst = append(dst, in...)
++		if err == bufio.ErrBufferFull {
++			if len(dst)-skip > maxSelectLineSize {
++				return dst, errSelectLineTooLong
++			}
++			continue
++		}
++		return dst, err
++	}
++}
++
++// maxSelectLineSize bounds one input line for S3 Select (QubeSight patch, CVE-2026-39414).
++const maxSelectLineSize = 64 << 20
++
++var errSelectLineTooLong = errors.New("s3select: input line exceeds 64 MiB")
+ 
+ // jsonSplitSize is the size of each block.
+ // Blocks will read this much and find the first following newline.

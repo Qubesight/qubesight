@@ -1,0 +1,14 @@
+QubeSight MySQL restore helper image - third-party notices
+
+This image is the Docker official mysql image (MySQL Community Server 8.4, Oracle Linux base) of the digest in deploy/images.lock with two changes: the MySQL Shell
+package (mysql-shell) is removed, and the gosu helper is replaced by gosu 1.20 rebuilt from its tagged source with a current Go toolchain (Apache-2.0, text in
+/usr/share/licenses/qubesight/gosu/LICENSE). MySQL Server and the client tools are not modified.
+
+MySQL Community Server is licensed under the GNU General Public License version 2 with Oracle's Universal FOSS Exception 1.0. The licence files of the Oracle Linux
+packages are in /usr/share/licenses/ of the base image (rpm -qa --licenses); the exact package set is in /usr/share/doc/qubesight-image/os-packages.txt.
+
+Written offer (GPL/LGPL components of this image, all unmodified from the vendor build): for at least three years after we last distribute this image, FK Labs LLC will
+give any third party, for a charge no more than the cost of physically performing source distribution, a complete machine-readable copy of the corresponding source
+code of those components, on request to support@fklabs.co (subject "Source code request", stating the image name and version). FK Labs fulfils a request by obtaining the
+source at exactly the versions in os-packages.txt from the MySQL download archive (https://downloads.mysql.com/archives/community/) and the Oracle Linux source
+repositories and sending it. The recipe of this image is deploy/derived/mysql/Containerfile in the QubeSight source tree.

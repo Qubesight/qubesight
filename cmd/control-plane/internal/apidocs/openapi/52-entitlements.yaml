@@ -1,0 +1,296 @@
+# Database entitlement inventory (2.0.139; internal/entitle, migration 096, docs/ENTITLEMENT_INVENTORY.md). Capability `active_sensitive_scan`
+# (Enterprise). Reads admin, analyst, dba, auditor; settings and Run now admin only; CSV export admin or `reports:export`. Settings changes, manual
+# runs and exports are in the admin audit log.
+tags:
+  - name: Entitlement Inventory
+    description: >-
+      Users, roles, role memberships (nested), system and object privileges (database, schema, table, column) and account status of the data
+      sources (the same `scan_targets` and stored scan credential as the sensitive-data scan). Read with catalog SELECTs only, in a read-only
+      transaction where the engine has one, with a 120 s statement limit; nothing is changed on the database. Snapshots are stored normalized
+      (an unchanged snapshot is not copied), capped (50,000 principals, 200,000 memberships, 250,000 grants; a capped category is flagged and its
+      diff skipped) and diffed against the previous one. PostgreSQL, MySQL/MariaDB, SQL Server, Oracle and MongoDB (read commands usersInfo,
+      rolesInfo and listDatabases instead of SELECTs).
+
+paths:
+  /api/v1/assurance/entitlements/targets:
+    get:
+      tags: [Entitlement Inventory]
+      operationId: entitlementTargetsList
+      summary: Data sources with their inventory settings and last run
+      description: >-
+        Roles: admin, analyst, dba, auditor. Each item has `id`, `name`, `engine`, `supported`, `has_credentials`, `settings` (enabled,
+        schedule_time HH:MM UTC, dormant_days, next_run_at, running, last_state, bilingual last error) and `last_run`. `hint` is the minimum
+        privilege the scan account needs on that engine. No connection details are returned.
+      responses:
+        '200':
+          description: Data sources.
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/assurance/entitlements/targets/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    put:
+      tags: [Entitlement Inventory]
+      operationId: entitlementTargetUpdate
+      summary: Enable or disable the inventory for a data source (admin)
+      description: >-
+        Body `{enabled, schedule_time, dormant_days}`. Enabling needs a supported engine (422) and a stored credential (422). `schedule_time` is a
+        daily HH:MM in UTC (default 02:30); `dormant_days` 7–3650 (default 90). Audit action `entitlement_target_update`.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: The saved settings.
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          description: Validation error (bilingual).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Data source not found.
+        '422':
+          description: Unsupported engine or no stored credential.
+  /api/v1/assurance/entitlements/targets/{id}/run:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      tags: [Entitlement Inventory]
+      operationId: entitlementTargetRun
+      summary: Run now (admin)
+      description: >-
+        Starts a background run (202 with `run_id`). 409 when the inventory is not enabled for the source or a run is already in progress (runs
+        are leased in PostgreSQL, one per data source across the cluster). Audit action `entitlement_run`.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '202':
+          description: Started.
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Data source not found.
+        '409':
+          description: Not enabled or already running.
+        '422':
+          description: Unsupported engine.
+  /api/v1/assurance/entitlements/targets/{id}/runs:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      tags: [Entitlement Inventory]
+      operationId: entitlementRunsList
+      summary: Run history of a data source
+      description: >-
+        Newest first (`limit`, default 50, at most 500). Each run has status (running, ok, partial, failed), counts, `truncated` categories,
+        bilingual `warnings`, bilingual error and `unchanged` (the content equalled the previous snapshot, no rows were copied).
+      parameters:
+        - {name: limit, in: query, schema: {type: integer}}
+      responses:
+        '200':
+          description: Runs.
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/assurance/entitlements/targets/{id}/principals:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      tags: [Entitlement Inventory]
+      operationId: entitlementPrincipals
+      summary: Users, logins, groups and roles of the latest snapshot
+      description: >-
+        Privileged first. Each row: kind, can_login, superuser, system, locked, expired, privileged, dormant, direct roles, number of effective
+        roles, direct grants, grants on sensitive objects, password changed / valid until / last login (where the engine keeps them), last
+        activity QubeSight saw for that database user on that server, first seen. At most 5,000 rows (`total` is the full count). 404 before the
+        first successful run.
+      parameters:
+        - {name: q, in: query, schema: {type: string}, description: Name substring.}
+        - {name: kind, in: query, schema: {type: string, enum: [user, role, login, group]}}
+        - {name: login, in: query, schema: {type: string, enum: ['1']}, description: Only principals that can sign in.}
+        - {name: privileged, in: query, schema: {type: string, enum: ['1']}}
+        - {name: system, in: query, schema: {type: string, enum: ['1']}, description: Include built-in / engine-maintained accounts.}
+      responses:
+        '200':
+          description: Principals.
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No snapshot yet.
+  /api/v1/assurance/entitlements/targets/{id}/principal:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      tags: [Entitlement Inventory]
+      operationId: entitlementPrincipalDetail
+      summary: One principal with effective roles, members and grants
+      description: >-
+        `roles` are the transitive roles with the path (`via`) and `set_role` when an edge does not inherit (PostgreSQL NOINHERIT, Oracle
+        non-default role); `grants` are direct and inherited grants (with `via`, `sensitive`, `privileged`); `reasons` says why the principal is
+        privileged.
+      parameters:
+        - {name: key, in: query, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Detail.
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Not found.
+  /api/v1/assurance/entitlements/targets/{id}/privileged:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      tags: [Entitlement Inventory]
+      operationId: entitlementPrivileged
+      summary: Accounts that are privileged and why
+      description: >-
+        Users, logins and groups holding a superuser flag, a privileged built-in role (sysadmin, db_owner, DBA, pg_write_all_data …) or a privileged
+        grant (server administration, account/role management, unrestricted data access, grant option), directly or through nested roles.
+      parameters:
+        - {name: system, in: query, schema: {type: string, enum: ['1']}}
+      responses:
+        '200':
+          description: Privileged accounts.
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No snapshot yet.
+  /api/v1/assurance/entitlements/targets/{id}/sensitive:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      tags: [Entitlement Inventory]
+      operationId: entitlementSensitive
+      summary: Sensitive tables and how many accounts can read them
+      description: >-
+        Tables with sensitive-data findings on this data source (at most 500), with the number of sign-in capable accounts that can read the
+        whole table (`readers`), only some columns (`partial`), and the direct grants on it.
+      responses:
+        '200':
+          description: Sensitive tables.
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No snapshot yet.
+  /api/v1/assurance/entitlements/targets/{id}/who-can:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      tags: [Entitlement Inventory]
+      operationId: entitlementWhoCan
+      summary: Who can read (or otherwise use) a table or column
+      description: >-
+        Resolves column, table, schema, database and server grants, built-in roles, role nesting, PUBLIC, SQL Server user→login mapping and DENY.
+        Each row: principal, reason (grant, superuser, owner), the covering grant, path, `set_role`, `partial` with the columns, `denied`.
+      parameters:
+        - {name: db, in: query, schema: {type: string}}
+        - {name: schema, in: query, schema: {type: string}}
+        - {name: table, in: query, required: true, schema: {type: string}}
+        - {name: column, in: query, schema: {type: string}}
+        - {name: privilege, in: query, schema: {type: string}, description: Default SELECT.}
+      responses:
+        '200':
+          description: Accounts with access.
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          description: Table missing.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No snapshot yet.
+  /api/v1/assurance/entitlements/changes:
+    get:
+      tags: [Entitlement Inventory]
+      operationId: entitlementChanges
+      summary: Changes between consecutive snapshots
+      description: >-
+        Kinds: principal_added, principal_removed, status_changed, membership_added, membership_removed, grant_added, grant_removed, dormant,
+        diff_skipped. Severity high when a privileged role or privilege, a superuser flag or a sensitive object is involved. Kept 400 days. No alert
+        is raised from these in 2.0.139.
+      parameters:
+        - {name: target, in: query, schema: {type: string}}
+        - {name: kind, in: query, schema: {type: string}}
+        - {name: severity, in: query, schema: {type: string, enum: [high, medium, low]}}
+        - {name: days, in: query, schema: {type: integer}}
+        - {name: limit, in: query, schema: {type: integer}}
+      responses:
+        '200':
+          description: Changes.
+          content:
+            application/json:
+              schema: {type: object}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/assurance/entitlements/export:
+    get:
+      tags: [Entitlement Inventory]
+      operationId: entitlementExport
+      summary: CSV export of a view
+      description: >-
+        `view` principals, privileged, sensitive, who-can (with the who-can parameters) or changes (with the changes filters). Admin, or a reader
+        with the `reports:export` permission. Names come from the monitored database and are protected against spreadsheet formula injection.
+        Audit action `entitlement_export`.
+      parameters:
+        - {name: target, in: query, required: true, schema: {type: string}}
+        - {name: view, in: query, required: true, schema: {type: string, enum: [principals, privileged, sensitive, who-can, changes]}}
+      responses:
+        '200':
+          description: CSV.
+          content:
+            text/csv:
+              schema: {type: string}
+        '400':
+          description: Unknown view.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'

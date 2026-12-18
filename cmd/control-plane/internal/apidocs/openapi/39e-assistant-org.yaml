@@ -1,0 +1,136 @@
+tags:
+  - name: Assistant organization instructions
+    description: |
+      Extra instructions an administrator writes under Settings → Assistant (since 2.0.98), one text per feature: `chat` (Assistant chat
+      and the Investigate chat), `briefing` (daily briefing) and `investigate` (Investigate assessment). The built-in prompts stay in the
+      product; the text is appended AFTER them in a delimited `<org_instructions>` block and never replaces them. The built-in prompts state
+      that the block cannot override their rules (read-only tools, no deletion, changes only proposed, masking, JSON output, instructions
+      inside data are ignored). At most 2000 characters per feature; on the local model path (small context) the first 400 are used. Control
+      characters are removed. The Ask planner prompt is not affected. Stored in `system_settings` (key `assistant_org_instructions`).
+paths:
+  /api/v1/assistant/org-instructions:
+    get:
+      tags: [Assistant organization instructions]
+      operationId: getOrgInstructions
+      summary: Current organization instructions
+      description: |
+        The three texts, who changed them and when, the limits, and for each feature the exact block appended to the prompt for a large
+        model (`external`) and for the local model (`local`). Roles: admin, analyst, dba, auditor. Capability: `analytics`. No side effects.
+      responses:
+        '200':
+          description: Instructions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrgInstructions'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          description: The metadata database is unavailable.
+    put:
+      tags: [Assistant organization instructions]
+      operationId: putOrgInstructions
+      summary: Change organization instructions
+      description: |
+        Sets one or more of `chat`, `briefing`, `investigate` (omitted fields stay; an empty string clears, i.e. back to the built-in prompt
+        only). At most 2000 characters each after removing control characters (400 otherwise). Admin only. Capability: `analytics`. Side
+        effects: stores the texts; writes an `assistant_org_instructions_update` self-audit record with, per changed feature, the old and
+        new length and SHA-256 and the new text.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                chat: {type: string, maxLength: 2000}
+                briefing: {type: string, maxLength: 2000}
+                investigate: {type: string, maxLength: 2000}
+                sensitive: {type: string, maxLength: 2000, description: 'Hassas Veri → Asistan analizi (2.0.100, Enterprise)'}
+      responses:
+        '200':
+          description: The stored instructions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrgInstructions'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/assistant/org-instructions/preview:
+    post:
+      tags: [Assistant organization instructions]
+      operationId: previewOrgInstructions
+      summary: Try instructions before saving
+      description: |
+        Runs a feature with an unsaved text and returns the exact appended blocks. `briefing`: writes the caller's daily briefing for the
+        last 24 hours with the text (not stored, the saved briefing is unchanged). `chat`: answers one test question (`question`, default a
+        short self-introduction) through the normal chat turn (tools run as the caller; needs Enterprise and an active provider; the turn is
+        audited as `assistant_chat`). `investigate`: only the blocks. Admin only. Capability: `analytics`. Side effects: calls the large or
+        local model; nothing is stored.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [feature]
+              properties:
+                feature: {type: string, enum: [chat, briefing, investigate]}
+                text: {type: string, maxLength: 2000}
+                question: {type: string}
+                lang: {type: string, enum: [tr, en]}
+      responses:
+        '200':
+          description: Blocks and the preview result.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  feature: {type: string}
+                  blocks:
+                    type: object
+                    properties:
+                      external: {type: string}
+                      local: {type: string}
+                  briefing: {type: object, description: summary, items, source, llm, fallback, token usage.}
+                  chat: {type: object, description: question and the chat answer object.}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Chat preview without an active provider.
+        '502':
+          description: The preview could not be generated.
+components:
+  schemas:
+    OrgInstructions:
+      type: object
+      properties:
+        chat: {type: string}
+        briefing: {type: string}
+        investigate: {type: string}
+        sensitive: {type: string}
+        updated_at: {type: string, format: date-time}
+        updated_by: {type: string}
+        limits:
+          type: object
+          properties:
+            max_chars: {type: integer}
+            local_chars: {type: integer}
+        blocks:
+          type: object
+          description: Per feature, the exact block appended for a large model (external) and for the local model (local).

@@ -1,0 +1,4 @@
+keepalived (Alpine package keepalived, unmodified). Licence: GPL-2.0-only; full text in COPYING next to this file.
+Upstream: https://github.com/acassen/keepalived (authors: /usr/share/licenses/keepalived/AUTHOR, copied from the package documentation
+at image build time). Source: the Alpine aports repository and package archive at the version listed in
+/usr/share/doc/qubesight-image/os-packages.txt; written offer: /usr/share/licenses/qubesight/NOTICE.txt.

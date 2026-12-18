@@ -1,0 +1,406 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * QubeSight design tokens - dual theme (dark default, light).
+ * All components use only these semantic variables;
+ * raw hex values in components are forbidden.
+ */
+
+/*
+ * Design language: lines come before boxes. A single accent colour (indigo), neutral surfaces, hairlines,
+ * shadowless panels. Dark and light themes derive from the same tokens; text colours meet WCAG AA (>= 4.5:1).
+ */
+:root {
+  --font-inter: "Inter";
+  --font-jetbrains-mono: "JetBrains Mono";
+
+  /* Light theme */
+  --background: #f3f5f8;
+  --surface: #ffffff;
+  --surface-2: #eceff4;
+  --border: rgba(17, 24, 39, 0.12);        /* hairline */
+  --border-strong: rgba(17, 24, 39, 0.22); /* control border (input, button), strong separator */
+  /* Three ink levels: primary = everything to be read (value, name); secondary = label next to a value, column header, unit; tertiary = hint, axis text. Content is never tertiary. */
+  --foreground: #111827;
+  --muted-foreground: #3f4856;
+  --tertiary: #5f6978;
+  /* Headings are neutral: hierarchy comes from size and weight, not colour. */
+  --heading-page: #0b111c;
+  --heading-section: #111827;
+  --heading-card: #111827;
+
+  /* Single accent: indigo. Hover and faded variants derive from the same colour. */
+  --primary: #4338ca;
+  --primary-hover: #3730a3;
+  --primary-muted: color-mix(in srgb, #4338ca 10%, transparent);
+  --primary-foreground: #ffffff;
+  /* Status colours are for status only (success, warning, error, info). */
+  --success: #0a6b47;
+  --success-foreground: #ffffff;
+  --warning: #8a5a00;
+  --warning-foreground: #ffffff;
+  --danger: #c0262d;
+  --danger-foreground: #ffffff;
+  --info: #0b6aa6;
+  --info-foreground: #ffffff;
+
+  /* Chart theme: a single series uses the accent colour; at most 3 categorical colours, in a fixed order. */
+  --chart-1: #4338ca;
+  --chart-2: #0b7a9c;
+  --chart-3: #a86a12;
+  --chart-grid: rgba(17, 24, 39, 0.10);
+  --chart-axis: #4a5361;
+
+  --scrollbar-thumb: #c3c9d4;
+  --scrollbar-track: transparent;
+
+  /* Radius: panel <= 8px, control 6px. */
+  --radius-none: 0px;
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 8px;
+  --radius-full: 9999px;
+
+  /* 4px grid: spacing 8/12/16/24 */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+
+  /* Type scale */
+  --text-2xs: 12px;
+  --text-xs: 13px;
+  --text-sm: 14px;
+  --text-base: 14px;
+  --text-title: 18px;
+
+  /* Component height tokens (button, input, select) */
+  --control-h-xs: 24px;
+  --control-h-sm: 28px;
+  --control-h-md: 32px;
+  --control-h-lg: 36px;
+
+  /* Ring / Focus */
+  --ring: #4338ca;
+  --ring-offset: #ffffff;
+  --focus-ring: 0 0 0 2px var(--surface), 0 0 0 4px color-mix(in srgb, var(--primary) 70%, transparent);
+
+  /* Kabuk */
+  --rail-w: 56px;
+  --nav-w: 220px;
+  /* Brand mark + wordmark (components/ui/Brand.tsx): darker tones in the light theme (2.0.140, owner decision: darken the logo in the light theme); the dark theme keeps the original brand tones (below). */
+  --qs-mark-top-a: #6366f1; --qs-mark-top-b: #4f46e5;
+  --qs-mark-left-a: #4338ca; --qs-mark-left-b: #3730a3;
+  --qs-mark-right-a: #312e81; --qs-mark-right-b: #1e1b4b;
+  --qs-mark-sight-a: #06b6d4; --qs-mark-sight-b: #0891b2;
+  --qs-wordmark-sight: #4338ca;
+}
+
+.dark {
+  --qs-mark-top-a: #a5b4fc; --qs-mark-top-b: #818cf8;
+  --qs-mark-left-a: #6366f1; --qs-mark-left-b: #4f46e5;
+  --qs-mark-right-a: #4338ca; --qs-mark-right-b: #312e81;
+  --qs-mark-sight-a: #67e8f9; --qs-mark-sight-b: #22d3ee;
+  --qs-wordmark-sight: #a5b4fc;
+  /* Dark theme (default) */
+  --background: #0e1218;
+  --surface: #151a22;
+  --surface-2: #1b212b;
+  --border: rgba(255, 255, 255, 0.10);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --foreground: #eef1f6;
+  --muted-foreground: #c2c9d6;
+  --tertiary: #8f98aa;
+  --heading-page: #f7f9fc;
+  --heading-section: #eef1f6;
+  --heading-card: #eef1f6;
+
+  --primary: #8fa6ff;
+  --primary-hover: #aebcff;
+  --primary-muted: color-mix(in srgb, #8fa6ff 14%, transparent);
+  --primary-foreground: #0b0e14;
+  --success: #5bd6a0;
+  --success-foreground: #06281c;
+  --warning: #ffc866;
+  --warning-foreground: #2b1d02;
+  --danger: #ff8b8a;
+  --danger-foreground: #2b0707;
+  --info: #7cc7ff;
+  --info-foreground: #05222f;
+
+  --chart-1: #8fa6ff;
+  --chart-2: #56cfe8;
+  --chart-3: #f0c06a;
+  --chart-grid: rgba(255, 255, 255, 0.10);
+  --chart-axis: #aab3c3;
+
+  --scrollbar-thumb: #3a4457;
+  --scrollbar-track: transparent;
+
+  --ring: #8fa6ff;
+  --ring-offset: #151a22;
+}
+
+html {
+  color-scheme: light;
+}
+html.dark {
+  color-scheme: dark;
+}
+
+body {
+  color: var(--foreground);
+  background: var(--background);
+  font-family: var(--font-inter), system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: var(--text-base);
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+/* Thin (antialiased) text looked faint on the dark theme: the system's default rendering is used (fuller strokes). */
+html.dark body { -webkit-font-smoothing: auto; -moz-osx-font-smoothing: auto; }
+
+/* Focus ring: only on keyboard focus, the same on all interactive elements. */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* React Flow navigation and minimap follow the active QubeSight theme. The library's own defaults are light (#fefefe buttons);
+   its dark variant keys off a class on the flow, not on <html>, so every flow (mindmap, cluster map, topology) takes the
+   theme tokens here: in the dark theme the buttons were white with near-white icons. */
+.react-flow {
+  --xy-controls-button-background-color: var(--surface);
+  --xy-controls-button-background-color-hover: var(--surface-2);
+  --xy-controls-button-color: var(--foreground);
+  --xy-controls-button-color-hover: var(--primary);
+  --xy-controls-button-border-color: var(--border);
+  --xy-controls-box-shadow: none;
+}
+
+.react-flow .react-flow__controls {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.react-flow .react-flow__controls-button svg {
+  fill: currentColor;
+}
+
+.react-flow .react-flow__controls-button:disabled {
+  color: var(--muted-foreground);
+  opacity: 0.45;
+}
+
+.health-topology-flow .health-topology-controls {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: none;
+}
+
+.health-topology-flow .health-topology-controls .react-flow__controls-button {
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--foreground);
+  fill: currentColor;
+}
+
+.health-topology-flow .health-topology-controls .react-flow__controls-button:hover {
+  background: var(--surface-2);
+  color: var(--primary);
+}
+
+.health-topology-flow .health-topology-controls .react-flow__controls-button:disabled {
+  color: var(--muted-foreground);
+  opacity: 0.45;
+}
+
+.health-topology-flow .health-topology-minimap {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: none;
+}
+
+@keyframes healthTopologyPacketFlow {
+  to { stroke-dashoffset: -26; }
+}
+
+.health-topology-flow .health-topology-flow-edge-motion {
+  animation: healthTopologyPacketFlow 1.35s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .health-topology-flow .health-topology-flow-edge-motion { animation: none; }
+}
+
+/* Flows demo (dev-only): node enter, event pulse */
+@keyframes flowNodeEnter { from { opacity: 0; transform: scale(0.94); } to { opacity: 1; transform: scale(1); } }
+@keyframes flowPulse { 0% { box-shadow: 0 0 0 0 var(--flow-pulse, var(--success)); opacity: 0.9; } 100% { box-shadow: 0 0 0 12px transparent; opacity: 0; } }
+.flow-node-enter { animation: flowNodeEnter 0.35s ease-out both; }
+.flow-pulse { animation: flowPulse 1s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .flow-node-enter, .flow-pulse { animation: none; }
+}
+
+/* Monospaced alignment (tabular figures) in tables and numeric data */
+table, .tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Form controls follow the theme */
+input, select, textarea, button {
+  font-family: inherit;
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  /* Thin but always visible, grabbable/draggable scrollbars instead of overlay (invisible)
+     scrollbars. Applies to both vertical and horizontal axes. */
+  .custom-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+
+  .custom-scrollbar::-webkit-scrollbar {
+    -webkit-appearance: none;
+    width: 8px;
+    height: 8px;
+  }
+
+  .custom-scrollbar::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+    border-radius: 8px;
+  }
+
+  .custom-scrollbar::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 8px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
+
+  .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+    filter: brightness(1.15);
+    background-clip: padding-box;
+  }
+
+  .custom-scrollbar::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  /* Table rows: no zebra; rows are separated by hairlines, a neutral step on hover. */
+  .table-row-even,
+  .table-row-odd {
+    background-color: transparent;
+    border-bottom: 1px solid var(--border);
+  }
+  .table-row-even:hover,
+  .table-row-odd:hover {
+    background-color: var(--surface-2);
+  }
+
+  /* Table Column Drag & Drop Full-Column Indicators */
+  .table-col-dragging {
+    background-color: var(--primary-muted) !important;
+    opacity: 0.55;
+    border-left: 1px dashed var(--primary) !important;
+    border-right: 1px dashed var(--primary) !important;
+  }
+  .table-col-dragover {
+    border-left: 2px solid var(--primary) !important;
+    background-color: var(--primary-muted) !important;
+  }
+}
+
+/* Busy ring (components/ui/CubeLoader): thin ring, top edge accented, 0.8 s rotation; a filled ring under "reduce motion". */
+/* Window backdrop: from the token only (45% of the foreground colour in light/dark theme), no fixed colour. */
+.qs-scrim { background: color-mix(in srgb, var(--foreground) 45%, transparent); }
+.qs-ring-loader { border-style: solid; border-color: color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; animation: qsRingSpin .8s linear infinite; }
+@keyframes qsRingSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .qs-ring-loader { animation: none; border-color: currentColor; opacity: .5; } }
+
+/* qs-overlay-spacing: full-screen layers (fixed + inset-0 / inset-x-0 / inset-y-0: modal backdrop, drawer) take no margin.
+   In a space-y-* / space-x-* container (PageShell draws every page's content inside `p-5 space-y-4`) a modal that is not the first child
+   would pick up the sibling gap (`.space-y-4 > :not([hidden]) ~ :not([hidden]) { margin-top: 1rem }`) and shift by 1rem: the backdrop darkens and a
+   light strip is left at the top of the screen. The space-* rule's specificity (0,3,0) is higher than utility
+   classes, hence !important. Audit: node scripts/overlay-spacing-audit.cjs */
+.fixed.inset-0,
+.fixed.inset-x-0,
+.fixed.inset-y-0 {
+  margin: 0 !important;
+}
+
+/* qs-scroll-contain: when an inner scroll area reaches its end the scroll does not pass to the page (scroll chaining). Only the area under the mouse scrolls;
+   if the area is not scrollable (the content fits) the wheel scrolls the page as usual.
+   On horizontal scroll areas (tables) only the horizontal axis is held; the vertical wheel keeps scrolling the page. */
+.overflow-auto,
+.overflow-y-auto,
+.overflow-y-scroll,
+.overflow-scroll {
+  overscroll-behavior: contain;
+}
+.overflow-x-auto {
+  overscroll-behavior-x: contain;
+}
+
+
+/*
+ * Headings are neutral: the coloured heading hierarchy was removed; h1/h2/h3 tokens share the common foreground colour. For coloured/status
+ * headings `.qs-heading-keep` still applies.
+ */
+#main-content h1:not(.qs-heading-keep) { color: var(--heading-page); }
+#main-content h2:not(.qs-heading-keep) { color: var(--heading-section); }
+#main-content h3:not(.qs-heading-keep) { color: var(--heading-card); }
+
+/* Digits are fixed-width (tabular) in tables and numeric fields. */
+.tabular-nums, .font-mono { font-variant-numeric: tabular-nums; }
+
+/* Skeleton: static, no pulse. */
+.qs-skeleton { background: var(--surface-2); border-radius: var(--radius-sm); }
+
+/* qs-chart-focus: Recharts 3's accessibility layer gives the chart's <svg> tabindex="0" role="application"; clicking a bar/slice with the mouse
+ * focuses the svg and the browser's default focus outline (outline: auto) is drawn around the whole chart.
+ * The outline is hidden for mouse focus; with keyboard (Tab) focus the :focus-visible outline is kept.
+ * Contract: scripts/chart-focus-outline.test.cjs */
+.recharts-wrapper:focus:not(:focus-visible),
+.recharts-surface:focus:not(:focus-visible),
+.recharts-wrapper :focus:not(:focus-visible) {
+  outline: none;
+}
+.recharts-surface:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+/* Recharts shared line language: thin axis text, hairline grid. */
+.recharts-cartesian-axis-tick-value { fill: var(--chart-axis); font-size: 12px; letter-spacing: 0.01em; }
+.recharts-cartesian-grid line { stroke: var(--chart-grid); }
+
+/* Live stream (waterfall): a new record enters from the top, expanding and fading in, and those below slide down softly; no colour emphasis or blinking.
+   Under "reduce motion" there is no animation. */
+@keyframes qsFlowIn { from { height: 0; opacity: 0; } to { height: var(--row-h, 28px); opacity: 1; } }
+.qs-flow-in { animation: qsFlowIn 360ms cubic-bezier(.2, .7, .2, 1); }
+@media (prefers-reduced-motion: reduce) { .qs-flow-in { animation: none; } }
+
+/* Background refresh above a panel: a plain accent segment slowly sliding along a 1px line (1.2 s); under "reduce motion" a static line. */
+.qs-busy { overflow: hidden; }
+.qs-busy::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 40%; background: var(--primary); animation: qsBusy 1.2s linear infinite; }
+@keyframes qsBusy { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@media (prefers-reduced-motion: reduce) { .qs-busy::after { animation: none; width: 100%; opacity: .5; } }
+
+/* Text size: Large (Settings -> General -> Appearance). Only font sizes grow (tailwind fontSize --qs-ts), layout stays the same. */
+html.text-large { --qs-ts: 1.14; }
+/* First paint in the chosen language: see themeInitScript in layout.tsx and I18nProvider. */
+html.qs-locale-pending body { visibility: hidden; }

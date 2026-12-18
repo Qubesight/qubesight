@@ -1,0 +1,1796 @@
+tags:
+  - name: Assistant (questions in natural language)
+    description: |
+      Answers questions about database activity such as "ahmet ne zaman DROP DATABASE yapmış?". A local language model (a GGUF file the
+      customer supplies, served by the llama.cpp server; compose profile `assistant`) turns the question into a small JSON query plan under a JSON
+      schema constraint: users, databases, tables, servers, clients, engines, operation classes, exact SQL phrases, time range,
+      failed / violation flags and the answer form (list, count, first, last, when). The model never writes SQL and never sees data.
+      The control plane matches names against the real values (Turkish letters folded, DOMAIN\name; an unknown name is returned
+      with the closest names), builds the SQL, runs it over hot data and the locked archive, and writes a templated one-sentence
+      answer in Turkish and English.
+
+      The model runs in the `assistant` service from the control-plane image, reading `/var/lib/qubesight/models`. The product ships NO
+      model (2.0.141): an admin uploads a GGUF file (`/api/v1/analysis/assistant/model/uploads`, chunked and resumable), activates a file dropped into the
+      volume's `incoming/` folder, or the installer places `model.gguf`. The volume holds `model.gguf` (active), `model.json` (manifest: name, size, sha256,
+      source, added_at, added_by), `.model-generation` (changes with every model change; the service restarts the server when it does) and `incoming/`,
+      `uploads/`. An upgraded install keeps its 2.0.140 file (adopted as `model.gguf` by hard link). The start script that does the restarting lives in the compose file, which a patch does not change: until the assistant service is updated (`definition` in the status) the model routes refuse changes with 409 `assistant_update_required` and the assistant keeps answering with the earlier file. After an activation a fitness check runs in the background
+      (verdict ok / weak / failed / unknown; a weak model stays usable). The server
+      requires an API key. The key is kept in the models volume and, encrypted, in PostgreSQL, so every control plane of a cluster
+      uses the same key with the configured address (empty = the local `http://assistant:8080`).
+
+      Large models (Enterprise): an admin can register OpenAI, Anthropic, Azure OpenAI, Azure AI Foundry, Google Gemini, Mistral,
+      AWS Bedrock, any OpenAI-compatible server or Ollama under `/api/v1/analysis/assistant/providers` and activate one. While a
+      provider is active (and the licence is Enterprise) the query plan is made by that model; the same plan guards and canonical
+      definitions apply, so answers stay identical to reports. If the provider fails, times out or the licence lapses, the local
+      model answers and the answer's `llm.fallback` says why; after a failure the provider is skipped for 60 s. Secrets (API key,
+      AWS secret, session token) are stored encrypted and never returned (`has_secret` only).
+
+      Reads: admin, analyst, dba, auditor (`ask` needs the `reports` capability, the rest `analytics`). Settings and model changes: admin,
+      written to the self-audit trail (`assistant_settings_changed`, `assistant_model_upload_begin`, `assistant_model_uploaded`, `assistant_model_activated`,
+      `assistant_model_deleted`, `assistant_model_deactivated`, `assistant_model_upload_cancel`, `assistant_model_check`, `assistant_model_check_done`, `assistant_context_stepped_down` = the start script lowered the context after two out-of-memory kills, system record, 2.0.141).
+      **Cluster (2.0.100):** every full node runs its own `assistant` service. Each control plane uses its own node's assistant first
+      and, when that does not answer (stopped, no model yet, or switched off because the node has less than 11 GiB memory or 4
+      cores), a peer full node's assistant through the peer's front door: `https://<peer>:<UI port>/api/v1/assistant/peer/*`. No
+      new port is opened. The peer path has no session; it requires the cluster's assistant API key as `Authorization: Bearer`
+      (constant-time check) and only forwards five things to that node's OWN assistant (never to the configured address or another
+      peer): health, model list, server properties, chat completion, and the active model file itself (served with Range and
+      the manifest in `X-Model-SHA256`, `X-Model-Size`, `X-Model-Name`, `X-Model-File-Name`, `X-Model-Added-At`; a node without the cluster's current model
+      copies it from a peer, verifies size and SHA-256 and resumes an interrupted copy. The cluster's current model is the system_settings row
+      `assistant_model_current`; a deletion is recorded there too and is never copied back). The caller trusts
+      the peer's certificate when it is the cluster's GUI certificate, or chains to the installation root CA / cluster CA. An
+      address set by the admin (or `QUBESIGHT_ASSISTANT_URL`) still wins: clear it to use the automatic per-node choice. Every
+      control plane publishes its node's assistant state every 30 s; `GET /api/v1/analysis/assistant` returns it as `nodes`.
+paths:
+  /api/v1/assistant/peer/jobs:
+    get:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantPeerJobs
+      summary: "Cluster peer: the jobs of this node's local model slot"
+      description: >-
+        What holds and waits for this node's local model slot (the same entries as `GET /api/v1/admin/assistant/jobs`, one node). Used by another node's
+        administrator screen "Running AI jobs"; the identity is the cluster's assistant key.
+      security: []
+      parameters:
+        - name: Authorization
+          in: header
+          required: true
+          description: "`Bearer <cluster assistant API key>`."
+          schema: {type: string}
+      responses:
+        '200':
+          description: "`{node, jobs: [...]}`."
+        '401':
+          description: Missing or wrong assistant key.
+  /api/v1/assistant/peer/jobs/{id}/stop:
+    post:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantPeerJobStop
+      summary: "Cluster peer: stop a job of this node's local model slot"
+      description: >-
+        Body `{by}` (the administrator's user name, shown in the stopped user's text). Answers `{result: waiting|running|not_allowed|not_found, job}`. A request
+        that came from another node and is stopped here ends its stream with the line `: qs-queue stopped <by>` (or a 409 answer when no byte was sent yet), which the
+        asking node turns into the fixed text "stopped by an administrator (NAME)".
+      security: []
+      parameters:
+        - name: Authorization
+          in: header
+          required: true
+          description: "`Bearer <cluster assistant API key>`."
+          schema: {type: string}
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: What the stop did.
+        '401':
+          description: Missing or wrong assistant key.
+  /api/v1/assistant/peer/health:
+    get:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantPeerHealth
+      summary: "Cluster peer: health of this node's assistant"
+      security: []
+      parameters:
+        - name: Authorization
+          in: header
+          required: true
+          description: "`Bearer <cluster assistant API key>`."
+          schema: {type: string}
+      responses:
+        '200':
+          description: The node's own assistant answered (body passed through).
+        '401':
+          description: Missing or wrong assistant key (or no key in the cluster).
+        '404':
+          description: Not one of the forwarded paths / methods, or (model) the file is not on this node.
+        '502':
+          description: This node's assistant does not answer.
+  /api/v1/assistant/peer/v1/models:
+    get:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantPeerModels
+      summary: "Cluster peer: model list of this node's assistant"
+      security: []
+      parameters:
+        - name: Authorization
+          in: header
+          required: true
+          description: "`Bearer <cluster assistant API key>`."
+          schema: {type: string}
+      responses:
+        '200':
+          description: The node's own assistant answered (body passed through).
+        '401':
+          description: Missing or wrong assistant key (or no key in the cluster).
+        '404':
+          description: Not one of the forwarded paths / methods, or (model) the file is not on this node.
+        '502':
+          description: This node's assistant does not answer.
+  /api/v1/assistant/peer/props:
+    get:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantPeerProps
+      summary: "Cluster peer: server properties (sleeping) of this node's assistant"
+      security: []
+      parameters:
+        - name: Authorization
+          in: header
+          required: true
+          description: "`Bearer <cluster assistant API key>`."
+          schema: {type: string}
+      responses:
+        '200':
+          description: The node's own assistant answered (body passed through).
+        '401':
+          description: Missing or wrong assistant key (or no key in the cluster).
+        '404':
+          description: Not one of the forwarded paths / methods, or (model) the file is not on this node.
+        '502':
+          description: This node's assistant does not answer.
+  /api/v1/assistant/peer/v1/chat/completions:
+    post:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantPeerChat
+      summary: "Cluster peer: chat completion on this node's assistant"
+      security: []
+      parameters:
+        - name: Authorization
+          in: header
+          required: true
+          description: "`Bearer <cluster assistant API key>`."
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, description: OpenAI-compatible chat request (at most 4 MiB).}
+      responses:
+        '200':
+          description: The node's own assistant answered (body passed through).
+        '401':
+          description: Missing or wrong assistant key (or no key in the cluster).
+        '404':
+          description: Not one of the forwarded paths / methods, or (model) the file is not on this node.
+        '502':
+          description: This node's assistant does not answer.
+  /api/v1/assistant/peer/model:
+    get:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantPeerModelFile
+      summary: "Cluster peer: the model file (GGUF) for a node that lacks it"
+      security: []
+      parameters:
+        - name: Authorization
+          in: header
+          required: true
+          description: "`Bearer <cluster assistant API key>`."
+          schema: {type: string}
+        - name: Range
+          in: header
+          required: false
+          description: Resume a partial copy (`bytes=<offset>-`); the answer is then 206.
+          schema: {type: string}
+      responses:
+        '200':
+          description: The node's own assistant answered (body passed through).
+        '401':
+          description: Missing or wrong assistant key (or no key in the cluster).
+        '404':
+          description: Not one of the forwarded paths / methods, or (model) the file is not on this node.
+        '502':
+          description: This node's assistant does not answer.
+  /api/v1/analysis/assistant:
+    get:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantStatus
+      summary: Assistant server, active model, fitness check and upload status
+      responses:
+        '200':
+          description: Status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantSettings
+      summary: Set the assistant server address (admin)
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                url:
+                  type: string
+                  description: http(s) address of the server; empty = the local assistant service.
+      responses:
+        '200':
+          description: Status after the change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantStatus'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/analysis/assistant/model/download:
+    post:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantModelDownload
+      summary: Retired - the product no longer downloads a model (admin)
+      description: 2.0.141. Always answers 410 Gone with a bilingual message that points to the upload. The route stays so that an older UI gets a clear answer.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '410':
+          description: Gone - upload your own GGUF file instead (code `download_removed`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/analysis/assistant/model:
+    delete:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantModelDelete
+      summary: The active model cannot be deleted (admin)
+      description: >-
+        Since 2.0.141 the active model is never deleted through the API: while a model is active the request is refused with `409 model_active_delete` and nothing changes.
+        To turn the model off use `POST .../model/deactivate` (the file stays in the ready list); or activate another model first. A model in the ready list (`GET .../model/incoming`) is deleted there (`DELETE .../model/incoming?name=`).
+        Only when this node has no usable active model (a half-written or inconsistent `model.gguf`) does the request clean up the volume: it removes model.gguf and
+        model.json and changes `.model-generation`; a hard-linked 2.0.140 file (`gemma-3-4b-it-Q4_K_M.gguf`) is left alone. Audited (`assistant_model_deleted`).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Cleaned up (there was no usable active model).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: {type: boolean}
+        '404':
+          description: There is no active model (code `no_model`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '409':
+          description: The assistant service on this node still runs the start script of 2.0.140 or earlier (code `assistant_update_required`), or a model is active and cannot be deleted (code `model_active_delete`). Nothing is changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/analysis/assistant/model/deactivate:
+    post:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantModelDeactivate
+      summary: Turn the local model off without deleting it (admin)
+      description: >-
+        The active model returns to the ready list under its own file name (a hard link, no copy; crash safe: the file is never lost), `model.gguf` and `model.json` are removed and
+        `.model-generation` changes, so the assistant service stops the server and waits for a model. The file stays and can be activated again or deleted from the ready list. In a
+        cluster the deactivation is recorded like a deletion was before and the other nodes follow: their model returns to their own ready list (nothing is deleted); a model activated
+        later anywhere is copied again. Audited (`assistant_model_deactivated`).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Deactivated.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deactivated: {type: boolean}
+        '404':
+          description: There is no active model (code `no_model`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '409':
+          description: The assistant service on this node still runs the start script of 2.0.140 or earlier (code `assistant_update_required`; nothing is changed).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/analysis/assistant/model/uploads:
+    get:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantModelUploadList
+      summary: Upload limits and the uploads known to this node (admin)
+      responses:
+        '200':
+          description: Limits and uploads.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  limits:
+                    $ref: '#/components/schemas/AssistantModelUploadLimits'
+                  uploads:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AssistantModelUpload'
+        '409':
+          description: This node has no models volume (code `no_models_volume`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantModelUploadCreate
+      summary: Start (or resume) a chunked model upload (admin)
+      description: >-
+        2.0.141. The same protocol as the signed-patch upload. The file must be a `.gguf` of at most `limits.max_upload_bytes` (default 16 GiB) and the models volume
+        needs the size plus a margin of free space (507 `disk_full`). The same file (name, size, SHA-256 of its first `head_bytes`) returns its partial upload with
+        `resumed: true` (200) so the client continues at `upload.received`. One slot per node: 409 `upload_busy` while another upload is flowing or verifying. A paused
+        partial upload expires (`limits.expire_seconds`, default 6 h). Audited (`assistant_model_upload_begin`).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [filename, size, head_sha256]
+              properties:
+                filename: {type: string, maxLength: 200}
+                size: {type: integer, format: int64, minimum: 1}
+                head_sha256: {type: string, description: SHA-256 (hex) of the first `limits.head_bytes` bytes of the file (the whole file if smaller).}
+                sha256: {type: string, description: Optional SHA-256 (hex) of the whole file; complete fails with `sha_mismatch` if the received file differs.}
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelUploadResponse'
+        '200':
+          description: The partial upload of the same file; continue at `upload.received`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelUploadResponse'
+        '400':
+          description: Invalid request (code `bad_request`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '409':
+          description: Another upload holds the slot (code `upload_busy`, with the holder in `upload`), or the assistant service on this node still runs the start script of 2.0.140 or earlier and would never load the file (code `assistant_update_required`; nothing is stored).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '413':
+          description: Larger than the allowed size (code `too_large`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '422':
+          description: Not a .gguf file name (code `not_gguf`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '507':
+          description: Not enough free space on the models volume (code `disk_full`, with `needed_bytes` and `free_bytes`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/analysis/assistant/model/uploads/{upload}:
+    parameters:
+        - name: upload
+          in: path
+          required: true
+          schema: {type: string, pattern: '^mu-[0-9a-f]{32}$'}
+    get:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantModelUploadGet
+      summary: State of one upload - the resume point (admin)
+      responses:
+        '200':
+          description: The upload; `received` is the offset to continue at.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelUploadResponse'
+        '404':
+          description: Unknown, expired or cancelled (code `not_found`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantModelUploadChunk
+      summary: Send one chunk at an offset (admin)
+      description: >-
+        Body: the raw bytes (Content-Length required, at most `limits.chunk_max_bytes`, 64 MiB). A chunk that lies inside what is already on disk is compared with it and
+        acknowledged (a repeat is harmless); a gap is refused with 409 `offset_mismatch` and the offset the upload stands at (`received`). `X-Chunk-SHA256` (optional) is
+        checked. The file's first bytes are checked as soon as they arrive: a file that does not start with a GGUF header (version 2 or 3) is refused with 422 `not_gguf`
+        and the upload is removed. The newest request for an upload takes over from a stalled one. The connection is cut after `limits.idle_timeout_seconds` without data
+        (408 `upload_idle`; the partial upload stays). A chunk is not audited on its own.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - name: offset
+          in: query
+          required: true
+          schema: {type: integer, format: int64, minimum: 0}
+        - name: X-Chunk-SHA256
+          in: header
+          required: false
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        '200':
+          description: Chunk stored; `received` is the new offset.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelUploadResponse'
+        '400':
+          description: Invalid id / offset / range (codes `bad_id`, `bad_request`, `upload_interrupted`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '404':
+          description: Unknown upload (code `not_found`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '408':
+          description: No data within the idle timeout (code `upload_idle`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '409':
+          description: Offset gap, different bytes at that offset, upload verifying/closed or taken over (codes `offset_mismatch`, `chunk_conflict`, `head_mismatch`, `upload_verifying`, `upload_closed`, `upload_preempted`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '410':
+          description: The upload was cancelled (code `cancelled`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '411':
+          description: Content-Length missing (code `length_required`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '413':
+          description: Chunk too large (code `chunk_too_large`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '422':
+          description: Chunk hash differs, or the file is not GGUF (codes `chunk_hash`, `not_gguf`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '507':
+          description: The volume ran out of space (code `disk_full`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    delete:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantModelUploadCancel
+      summary: Cancel an upload and delete what it received (admin)
+      description: Also another administrator's upload. 409 `upload_verifying` while the file is being verified. Audited (`assistant_model_upload_cancel`).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Cancelled.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelUploadResponse'
+        '404':
+          description: Unknown upload (code `not_found`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '409':
+          description: Verifying (code `upload_verifying`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/analysis/assistant/model/uploads/{upload}/complete:
+    parameters:
+        - name: upload
+          in: path
+          required: true
+          schema: {type: string, pattern: '^mu-[0-9a-f]{32}$'}
+    post:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantModelUploadComplete
+      summary: Verify and activate the received file (admin)
+      description: >-
+        Checks that all bytes arrived, the GGUF header, and the SHA-256 (streamed), then renames the file to `model.gguf`, writes the manifest and changes `.model-generation`;
+        the assistant service restarts the server on the new file by itself, and a fitness check starts in the background (`model_check` in the status). An active model is
+        replaced. Verification runs to its end even if the client disconnects; a repeated call joins it, and 202 `verifying` means "ask `GET uploads/{upload}`". Audited
+        (`assistant_model_uploaded`).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Activated.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  upload:
+                    $ref: '#/components/schemas/AssistantModelUpload'
+                  model:
+                    $ref: '#/components/schemas/AssistantModelManifest'
+                  check: {type: string, enum: [scheduled]}
+        '202':
+          description: Verification continues; poll the upload (code `verifying`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '404':
+          description: Unknown upload (code `not_found`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '409':
+          description: Not all bytes received (code `incomplete`, with `received` and `size`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '422':
+          description: 'Refused: not GGUF, SHA-256 differs from the announced one (codes `not_gguf`, `sha_mismatch`, `refused`).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/analysis/assistant/model/incoming:
+    get:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantModelIncoming
+      summary: The model library of this node (admin)
+      description: >-
+        The READY models plus the active one. `files` lists the regular `*.gguf` files of the models volume's incoming/ folder (symlinks and directories are ignored): files an
+        operator dropped there and every model that was active before and was replaced (it returns under its own file name by a hard link, no second copy). The name that is the
+        active model's own data is not listed. `active` is the active model (manifest of model.json; absent when none). `dir` is the path inside the control-plane container (not a
+        path on the server). `container` is the ID of that container for `docker cp` / `podman cp`; empty when the code cannot tell it. `runtime` is `docker` or `podman` when the control plane can tell
+        which one runs it (marker files in the container), else empty. The library is per node: only the active model is copied between cluster nodes.
+      responses:
+        '200':
+          description: Files.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  dir: {type: string}
+                  container: {type: string}
+                  runtime: {type: string, enum: ['', docker, podman]}
+                  active:
+                    $ref: '#/components/schemas/AssistantModelManifest'
+                  files:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: {type: string}
+                        size: {type: integer, format: int64}
+                        modified_at: {type: string, format: date-time}
+        '409':
+          description: This node has no models volume (code `no_models_volume`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    delete:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantModelIncomingDelete
+      summary: Delete one ready model (admin)
+      description: >-
+        Query `name` must be a plain file name ending in `.gguf` (no path separators, no `..`, no leading dot); it is matched against the folder listing (regular files
+        only, symlinks are ignored) and the path is built from the listed entry. A file modified in the last 5 seconds is refused (it may still be being copied). The
+        active model is never deleted: a name that is the active model's own data (a hard link of `model.gguf`) is refused with `409 model_active`. Audited (`assistant_model_incoming_deleted`).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - name: name
+          in: query
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: Deleted.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: {type: boolean}
+                  file:
+                    type: object
+                    properties:
+                      name: {type: string}
+                      size: {type: integer, format: int64}
+        '404':
+          description: The file is not in the folder (code `not_found`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '409':
+          description: This node has no models volume (code `no_models_volume`), or the file is the active model (code `model_active`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '422':
+          description: 'Refused: invalid name, not a .gguf name, or still being written (code `refused`).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/analysis/assistant/model/incoming/activate:
+    post:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantModelIncomingActivate
+      summary: Activate a file of the incoming/ folder (admin)
+      description: >-
+        The name must be one of the listed files (no path separators); it is matched against the folder listing and the path is built from the listed entry. A file
+        modified in the last 5 seconds is refused (it may still be being copied). The request only validates and starts the work, then answers `202` at once: verifying a
+        model of many gigabytes (GGUF header and SHA-256 over the whole file) takes minutes and must not depend on one open HTTP request (browsers and proxies give up
+        after seconds). The work runs in the background on its own context and is bound by a 6 hour limit. Progress and outcome are in `model_activation` of
+        `GET /api/v1/analysis/assistant` (`state` running, then done or failed; a finished state stays for 10 minutes). Only one activation runs per node (`409
+        activation_running`). Nothing changes on the volume until the file is verified: the incoming file and the active model stay as they were, so a failure or a
+        restart of the control plane mid-way leaves the old model active. The file is then put in place as `model.gguf` (source `server`), and the PREVIOUS active model is kept: it returns to the ready list under its
+        own file name by a hard link taken first (no copy; a different file already using that name keeps its name and the previous model gets `<name>-<8 hex of its SHA-256>.gguf`; the same content is not duplicated). A ready file that the library
+        kept has its SHA-256 recorded (with size and mtime) and is not hashed again. A file that is the active model's own data, or has the active model's SHA-256, is refused with `409 already_active` and nothing is changed. Audited
+        (`assistant_model_activated`, written when the background work ends).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {type: string}
+      responses:
+        '202':
+          description: Started; poll `model_activation` in the assistant status.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  started: {type: boolean}
+                  activation:
+                    $ref: '#/components/schemas/AssistantModelActivation'
+        '400':
+          description: Invalid body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '409':
+          description: This node has no models volume (code `no_models_volume`), another activation is running (code `activation_running`), the file is the active model's own data (code `already_active`; the same code appears in a failed `model_activation` when the content turns out equal), or the assistant service on this node still runs the start script of 2.0.140 or earlier (code `assistant_update_required`; nothing is changed).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '422':
+          description: 'Refused at once: invalid name, not in the folder, still being written (code `refused`). A file that is not GGUF is found by the background work and shows as `failed` in `model_activation`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/analysis/assistant/local-context:
+    put:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantLocalContextSet
+      summary: Context size of the local model server (admin)
+      description: >-
+        Body `{tokens, confirm?}`: 4096 (default), 8192, 16384 or 32768. The context is how much text (prompt + answer, in tokens) the local model can hold in one request; Ask AI with tools needs
+        16384 or more, a larger context uses more memory and is slower on CPU. The value is one cluster-wide setting: every node's control plane writes it into `.assistant-context` of its own
+        models volume (4096 means no file), and the assistant start script (wrapper 3, see `AssistantDefinition`) restarts the server with it within seconds. No compose file is changed. A node whose
+        start script is older keeps running at 4096 until it is updated (`context.supported` false, `context.phase` `needs_update`). The fitness check runs again after the server restarts and
+        reports the context the server really runs with (`model_check.context_tokens`).
+
+        Before saving, the memory the context needs for the active model is estimated (`context.estimates`: model file + key/value cache + 1 GiB flat overhead, calibrated on measured lab runs; an estimate, not a
+        measurement) and compared with the assistant container's memory limit (read by the start script from its own cgroup; `context.memory_limit_source`). When it does not fit THIS node's limit or the limit of any other cluster node (the limit is per node, the setting is cluster-wide; the message names those nodes, from their last heartbeat),
+        or the value is above the context the model was trained for, the call is refused with 409 `assistant_context_memory` (with `need_bytes`, `limit_bytes` and how to raise the limit on the server) unless the body says `confirm: true`; the start script
+        then keeps a server that cannot start with the larger context from restarting in a loop by going on with 4096 (`context.phase` `fallback`). 4096 is never held back. The memory limit itself is a server-side
+        setting (`ASSISTANT_MEMORY`), not changed here. Audited as `assistant_local_context_changed`.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tokens]
+              properties:
+                tokens: {type: integer, enum: [4096, 8192, 16384, 32768]}
+                confirm: {type: boolean, description: "Save although the estimate says the memory limit is too small or the model's trained context is exceeded."}
+      responses:
+        '200':
+          description: The assistant status (see `context`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantStatus'
+        '400':
+          description: Invalid value.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: "`assistant_context_memory`: the estimate does not fit the memory limit (or the value exceeds the model's trained context); nothing was saved. Body: `code`, `error`/`error_en`, `need_bytes`, `limit_bytes`, `tokens`."
+  /api/v1/analysis/assistant/model/check:
+    post:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantModelCheck
+      summary: Run the model fitness check now (admin)
+      description: >-
+        Starts the check in the background (the same one that runs after an activation): waits for the server to load the model, reads `/v1/models` and `/props`, runs a fixed
+        JSON-plan prompt and a Turkish and an English sentence task, and measures tokens per second. The result (`model_check` in the status) is `ok`, `weak`, `failed` or
+        `unknown` with bilingual reasons; a weak or failed model stays usable. Audited (`assistant_model_check`).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '202':
+          description: 'Started (`started: false` when a check was already running).'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  started: {type: boolean}
+                  check:
+                    $ref: '#/components/schemas/AssistantModelCheck'
+        '409':
+          description: This node has no active model (code `no_model`), or the assistant service on this node still runs the start script of 2.0.140 or earlier, so the check would test the earlier model (code `assistant_update_required`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantModelError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/analysis/ask:
+    post:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantAsk
+      summary: Answer a question about database activity
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question]
+              properties:
+                question: {type: string, maxLength: 500}
+                ignore:
+                  type: array
+                  description: Filter keys to drop (from a previous answer's `plan.filters[].key`).
+                  items: {type: string}
+                limit: {type: integer, minimum: 1, maximum: 1000, default: 200}
+                from: {type: string, description: 'Optional explicit window start (RFC 3339). Narrows the question''s own time (intersection; no overlap → 400) or sets it when the question has none. May be older than 1 year. Without it, a question with no time searches the last 1 year.'}
+                to: {type: string, description: 'Optional window end (RFC 3339, default now). Ignored without `from`.'}
+                rule_fallback:
+                  type: boolean
+                  description: >-
+                    2.0.119 ("Create with AI"). When no model answers (503 otherwise), build the plan from the sentence's own keywords instead
+                    (operation class, failed, violations, period, SQL command, "most …" dimension, user / server names from the data). The answer then
+                    has `rule_based: true`.
+      responses:
+        '429':
+          description: >-
+            The asker already has a question running, or the assistant is answering the maximum number of questions (3) at once. Retry
+            after a few seconds (`Retry-After`).
+        '200':
+          description: The answer, the filters it used, distributions and the matching events (newest first).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  query: {type: string}
+                  answer:
+                    type: object
+                    properties:
+                      tr: {type: string}
+                      en: {type: string}
+                  older_available:
+                    type: boolean
+                    description: >-
+                      Nothing matched in the default last-year window but older data exists (2.0.99). The answer asks "shall I look further
+                      back?"; ask again with explicit `from`/`to` (suggested range below, editable by the user) only after the user agrees.
+                  older_from: {type: string, format: date-time, description: Suggested start of the older range (first day with data, UTC midnight).}
+                  older_to: {type: string, format: date-time, description: Suggested end of the older range (one second before the default window).}
+                  older_hint: {type: string, description: Instruction for MCP/AI clients (ask the user first; then call again with explicit from/to).}
+                  intent: {type: string, enum: [list, count, first, last, when, top]}
+                  plan_check:
+                    type: object
+                    description: >-
+                      2.0.140. The deterministic plan check that sits between the model's plan and the count: what the question itself names (operation
+                      verbs in Turkish and English with their inflections, users and databases of the data dictionary, a table, an explicit time range) is
+                      compared with the plan. `path` is `model` (the model's plan already carried everything), `repaired` (an omission with exactly one repair
+                      was repaired, or a contradicting filter was replaced), `rejected` (no reliable query could be built, even after one corrective re-ask of the
+                      model: the answer says so in both languages, `total` is 0 and NOT a count, no events are returned, and `report` is the matching report with
+                      only the filters that were understood) or `rule` (no model answered; the plan came from the question's keywords). The `answer` of
+                      every non-rejected question ends with the filters it was computed with (operation, range, user, database).
+                    properties:
+                      path: {type: string, enum: [model, repaired, rejected, rule]}
+                      repairs:
+                        type: array
+                        description: What the check changed against the model's own plan.
+                        items:
+                          type: object
+                          properties:
+                            kind: {type: string, enum: [operation, user, database, object, time]}
+                            action: {type: string, enum: [added, removed, replaced]}
+                            value: {type: string}
+                      reasked: {type: boolean, description: The model was asked once more with the omission named.}
+                      problems:
+                        type: array
+                        description: For `rejected`, the kinds that stayed inconsistent.
+                        items: {type: string, enum: [user, database, time]}
+                  llm_plan:
+                    type: object
+                    description: |
+                      The model's raw query plan (after the question guards). 2.0.119 (WP-E2) adds the concept fields `time_of_day`
+                      (off_hours | weekend | business_hours), `sensitive` (all, pii, pci, phi, fin, cred, kvkk, gdpr, pcidss, hipaa, bddk, sox),
+                      `min_rows` (+ `rows_kind` returned | affected | any, set from the sentence only), `account_kind` (service | non_service),
+                      `dormant` and `sequence` (failed_then_success). A model value the sentence does not confirm is dropped.
+                  llm_ms: {type: integer}
+                  llm:
+                    type: object
+                    description: Which model made the plan.
+                    properties:
+                      source: {type: string, enum: [external, local]}
+                      provider: {type: string}
+                      kind: {type: string}
+                      model: {type: string}
+                      fallback:
+                        type: object
+                        description: |
+                          Set when an active large model could not be used and the local model answered (tr / en). 2.0.140: for a refusal the text is
+                          "External provider did not answer (reason); answered by the built-in model." (`fallback_reason` is the reason class).
+                        properties:
+                          tr: {type: string}
+                          en: {type: string}
+                      requested:
+                        type: object
+                        description: 2.0.140. The external provider that was active and did not answer (the answering model is `source` / `model` above).
+                        properties:
+                          provider: {type: string}
+                          kind: {type: string}
+                          model: {type: string}
+                      fallback_reason:
+                        type: object
+                        description: 2.0.140. Short cause of the refusal as a class (quota or usage limit, authentication or permission, timeout, network error, provider error, request refused). Never the vendor's text.
+                        properties:
+                          tr: {type: string}
+                          en: {type: string}
+                      fallback_at: {type: string, format: date-time, description: 2.0.140. When the provider refused.}
+                  plan:
+                    type: object
+                    properties:
+                      filters:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            key: {type: string}
+                            kind: {type: string}
+                            label: {type: object}
+                            value: {type: string}
+                      unknown:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            kind: {type: string}
+                            text: {type: string}
+                            suggestions: {type: array, items: {type: string}}
+                  ignored: {type: array, items: {type: string}}
+                  total: {type: integer}
+                  by_verb: {type: array, items: {type: object}}
+                  by_user: {type: array, items: {type: object}}
+                  by_period: {type: array, items: {type: object}}
+                  period: {type: string, enum: [day, month]}
+                  first: {type: object}
+                  events: {type: array, items: {type: object}}
+                  time_zone: {type: string}
+                  archive: {type: boolean}
+                  took_ms: {type: integer}
+                  warning:
+                    type: object
+                    description: A note on how the answer was produced (default time window, summary answer).
+                    properties:
+                      tr: {type: string}
+                      en: {type: string}
+                  group_by:
+                    type: string
+                    enum: [user, database, object, server, client, program, operation]
+                    description: |
+                      "Most …" questions (intent `top`): the dimension counted. Without any filter all history is counted from the analysis
+                      summary (see `warning`). Counts are executions (sum of `event_count`), as in the report's count mode.
+                  by_group: {type: array, description: Top 10 values of `group_by` by event count., items: {type: object}}
+                  group_count: {type: integer, description: 'Distinct groups of `group_by` (the rows the report shows in count mode); capped at 5000.'}
+                  group_count_capped: {type: boolean, description: 'True when `group_count` hit the 5000 cap.'}
+                  report:
+                    type: object
+                    description: |
+                      The built-in compliance report that lists all matching events (run it with POST /api/v1/guardium/reports/execute:
+                      report_name = name, parameters = params, from_date / to_date = from / to). Chosen by rule from the plan
+                      (violation, failed, operation class, "most active users", otherwise all SQL); params carry the template's own
+                      filters plus the answer's filters. The range is the summary's first–last event when known.
+                    properties:
+                      name: {type: string}
+                      params:
+                        type: array
+                        description: |
+                          Report filters. 2.0.119 (WP-E2) concept filters use the keys `qs_off_hours` (`mode|startHour|endHour|weekdaysOnly|timeZone`),
+                          `qs_sensitive` (comma-separated built-in sensitive group keys), `qs_rows` (`kind|minRows`), `qs_accounts` (`service` or
+                          `non_service`, resolved through the account directory), `qs_dormant` (max active days) and `qs_login_seq` (window seconds;
+                          base report "Tüm Oturumlar (Kaynak ve Süre)"). The report engine turns them into the same conditions the question used.
+                        items: {type: object, properties: {key: {type: string}, value: {type: string}}}
+                      from: {type: string, format: date-time}
+                      to: {type: string, format: date-time}
+                      dropped: {type: array, items: {type: string}}
+                      group_by:
+                        type: string
+                        description: |
+                          "Most …" answers: run the report in count mode with this dimension (request field `group_by`); the report then
+                          returns the same rows and counts as `by_group`. Empty for the summary report (already grouped).
+                      name_en: {type: string, description: English display name of the built-in report.}
+                      columns:
+                        type: array
+                        items: {type: string}
+                        description: Display names of the chosen report's columns (2.0.119; shown in the "Create with AI" steps).
+                  unsupported:
+                    type: array
+                    description: |
+                      2.0.119. Concepts in the question the engine could not turn into a filter. Supported since WP-E2: outside business hours /
+                      weekend / inside business hours (`offhours`), sensitive objects (`sensitive`), row-count threshold (`rows`), service-vs-person
+                      accounts (`accounts`, needs the account directory), dormant accounts (`dormant`) and "failed login followed by a successful
+                      login" (`sequence`); those only appear here when they could not be applied (for example the directory is not connected).
+                      Failed login attempts are a login-event filter (`loginfailed`), distinct from failed SQL. Generic safety net (`login`, `threshold`, `single`): a login word, a number with a comparator, or a "single / same client" constraint that no applied filter or grouping accounts for. Still unsupported: change-record matching, other event sequences, upper row bounds, count thresholds on groups ("more than N failed logins per user"). The report was built WITHOUT them; show
+                      the note so the result is not mistaken for an answer to the full question.
+                    items:
+                      type: object
+                      properties:
+                        key: {type: string, enum: [business_hours, sensitive, row_count, dormant, change_record, sequence, service_accounts, login, threshold, single]}
+                        text:
+                          type: object
+                          properties:
+                            tr: {type: string}
+                            en: {type: string}
+                  hints:
+                    type: array
+                    description: |
+                      2.0.119 (WP-E2). Limits of the concepts that WERE applied: the business-hours definition and time zone (read from the
+                      "Off-hours sensitive access" alert rule), the sensitive scope, which sources report row counts, the dormant-account
+                      definition (active on at most 3 days in the window), the login-sequence scope. Show them next to the filter chips.
+                    items:
+                      type: object
+                      properties:
+                        key: {type: string}
+                        text:
+                          type: object
+                          properties:
+                            tr: {type: string}
+                            en: {type: string}
+                  where_text:
+                    type: string
+                    description: The conditions applied to the activity log as readable text (values substituted; display only, the real query is parameterised).
+                  rule_based:
+                    type: boolean
+                    description: No model answered; the plan was derived from the sentence's keywords (only with request `rule_fallback`). `llm` is absent then.
+                  summary:
+                    type: boolean
+                    description: |
+                      True when total and first/last time were read from the analysis summaries (no time filter, only template-level
+                      filters: operation, SQL command, name in the SQL, optionally users) instead of scanning all events including the
+                      locked archive. The event list then holds the newest events of the last active day.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          description: >-
+            2.0.141: the question's period could not be processed within the ClickHouse memory/time limit (usually a period that reaches into archived days).
+            `error_code` is `ask_range_too_wide`; `error`/`error_en` tell the user to ask for a shorter period. No partial figure is returned.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string, example: failed}
+                  error_code: {type: string, enum: [ask_range_too_wide]}
+                  timed_out: {type: boolean}
+                  error: {type: string}
+                  error_en: {type: string}
+        '503':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/analysis/ask/warm:
+    get:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantWarm
+      summary: Prepare the name vocabulary in the background (called when the tab opens)
+      responses:
+        '200':
+          description: Started (or already ready).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/analysis/assistant/providers:
+    get:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantListLLMProviders
+      summary: List large-model providers (admin)
+      description: |
+        Configured providers without secrets (`has_secret`, `has_session_token`), the supported kinds, whether the licence is
+        Enterprise and the runtime status of the active provider (last error, cool-down). Works in Community so an admin can
+        clean up after the licence lapses.
+
+        Roles: admin. Capability: `analytics`.
+      responses:
+        '200':
+          description: Providers.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  providers:
+                    type: array
+                    items: {$ref: '#/components/schemas/LLMProvider'}
+                  kinds:
+                    type: array
+                    items: {type: string}
+                  enterprise: {type: boolean}
+                  status: {$ref: '#/components/schemas/AssistantLLMStatus'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    post:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantCreateLLMProvider
+      summary: Add a large-model provider (admin, Enterprise)
+      description: |
+        Validates the configuration (required fields per kind, http(s) base URL without credentials, no cloud metadata address,
+        PEM CA; an Anthropic Admin API key `sk-ant-admin…` is rejected because it cannot call models) and stores it inactive. Secrets are encrypted at rest.
+
+        Side effects: writes an `llm_provider_created` self-audit record (no secret values). Enterprise edition (403 `enterprise_required`).
+
+        Roles: admin. Capability: `analytics`.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LLMProviderInput'}
+      responses:
+        '201':
+          description: Saved provider.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LLMProvider'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/analysis/assistant/providers/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: integer}
+    put:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantUpdateLLMProvider
+      summary: Update a large-model provider (admin, Enterprise)
+      description: |
+        Same body as create. An empty `secret` / `session_token` / `client_secret` keeps the stored value; `clear_session_token`
+        removes it. `headers` omitted keeps the stored extra headers; given, it replaces them (an empty value keeps that header's
+        stored value). When the kind changes the stored secrets and extra headers are dropped (a key is never sent to another
+        vendor). The last test result is reset.
+
+        Side effects: writes an `llm_provider_updated` self-audit record. Enterprise edition (403 `enterprise_required`).
+
+        Roles: admin. Capability: `analytics`.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LLMProviderInput'}
+      responses:
+        '200':
+          description: Saved provider.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LLMProvider'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    delete:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantDeleteLLMProvider
+      summary: Delete a large-model provider (admin)
+      description: |
+        Deletes the provider and its encrypted secrets. Deleting the active provider returns the assistant to the local model.
+
+        Side effects: writes an `llm_provider_deleted` self-audit record.
+
+        Roles: admin. Capability: `analytics`.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/analysis/assistant/providers/{id}/activate:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: integer}
+    post:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantActivateLLMProvider
+      summary: Use this provider for the assistant (admin, Enterprise)
+      description: |
+        Makes the provider the only active one and clears the cool-down. Every control plane of the cluster picks it up within 15 s.
+
+        Side effects: writes an `llm_provider_activated` self-audit record. Enterprise edition (403 `enterprise_required`).
+
+        Roles: admin. Capability: `analytics`.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Status after the change.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AssistantLLMStatus'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/analysis/assistant/providers/deactivate:
+    post:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantDeactivateLLMProvider
+      summary: Return the assistant to the local model (admin)
+      description: |
+        No provider is active afterwards; the local model answers. Works in Community.
+
+        Side effects: writes an `llm_provider_deactivated` self-audit record.
+
+        Roles: admin. Capability: `analytics`.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Status after the change.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AssistantLLMStatus'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/analysis/assistant/providers/test:
+    post:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantTestLLMProvider
+      summary: Test a provider configuration with a real query-plan request (admin, Enterprise)
+      description: |
+        Sends the fixed question "dün en çok sorgu çalıştıran kullanıcı kim?" with the plan schema to the given (possibly unsaved)
+        configuration, with no fallback, and returns the parsed plan, latency and token counts. With `id`, empty secret fields are
+        taken from the stored provider (same kind only) and the result is stored on it. The provider's error message is returned
+        to the admin as is.
+
+        Side effects: one model call at the provider (billed by the vendor); writes an `llm_provider_tested` self-audit record.
+        Enterprise edition (403 `enterprise_required`).
+
+        Roles: admin. Capability: `analytics`.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LLMProviderInput'}
+      responses:
+        '200':
+          description: Result (`ok` false with `error` when the provider failed).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  ms: {type: integer}
+                  model: {type: string}
+                  plan: {type: object}
+                  tokens:
+                    type: array
+                    description: Input and output tokens.
+                    items: {type: integer}
+                  error: {type: string, description: Raw provider error.}
+                  message:
+                    type: object
+                    description: Readable tr / en hint for the error (401/403/404/429/5xx, connection refused, DNS, TLS, Anthropic Admin key).
+                    properties:
+                      tr: {type: string}
+                      en: {type: string}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/analysis/assistant/providers/models:
+    post:
+      tags: [Assistant (questions in natural language)]
+      operationId: assistantListLLMModels
+      summary: List the models a provider configuration can use (admin, Enterprise)
+      description: |
+        Asks the vendor for its model list (chat models only; embedding, audio and image models are left out). Azure OpenAI and
+        Azure AI Foundry have no data-plane list: `unsupported` is true and the deployment / model name is typed in. Same body and
+        `id` rule as the test. A vendor error (wrong key, missing workspace, 403/404/429 …) is returned as 200 with `error`
+        (readable TR/EN text for the form) and a short `detail`, not as 502.
+
+        Enterprise edition (403 `enterprise_required`). Roles: admin. Capability: `analytics`.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LLMProviderInput'}
+      responses:
+        '200':
+          description: Model ids.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  models:
+                    type: array
+                    items: {type: string}
+                  unsupported: {type: boolean}
+                  error:
+                    type: object
+                    description: Set when the vendor refused the request; shown in the form.
+                    properties:
+                      tr: {type: string}
+                      en: {type: string}
+                  detail: {type: string, description: Shortened vendor error (no secrets).}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          description: The vendor refused or could not be reached.
+components:
+  schemas:
+    AssistantDownload:
+      type: object
+      description: 'Retired in 2.0.141 (the product no longer downloads a model). Always `{state: idle}`; kept so that an older UI does not break.'
+      properties:
+        state: {type: string, enum: [idle, running, done, failed]}
+        bytes: {type: integer}
+        total: {type: integer}
+        started_at: {type: string, format: date-time}
+        finished_at: {type: string, format: date-time}
+        error: {type: string}
+    AssistantModelError:
+      type: object
+      description: The standard bilingual error body plus a stable `code`.
+      properties:
+        status: {type: string, enum: [failed]}
+        code: {type: string}
+        error: {type: string, description: Turkish.}
+        detail: {type: string}
+        error_en: {type: string}
+        detail_en: {type: string}
+        received: {type: integer, format: int64}
+        upload:
+          $ref: '#/components/schemas/AssistantModelUpload'
+        action: {type: string, enum: [update_assistant], description: "Only with `assistant_update_required`: the one thing to do (update the assistant service's start script; the texts name how)."}
+        wrapper: {type: integer, description: "Only with `assistant_update_required`: the start-script generation the service reported (0: the script of 2.0.140 or earlier)."}
+        wrapper_required: {type: integer, description: "Only with `assistant_update_required`: the generation this version expects."}
+    AssistantModelManifest:
+      type: object
+      description: model.json - the active model. An installer-written manifest may lack fields; the control plane completes it.
+      properties:
+        name: {type: string, description: 'Original file base name without extension. Every model label (agents, flows, run notes) comes from it; "local model" when there is none.'}
+        file_name: {type: string}
+        size: {type: integer, format: int64}
+        sha256: {type: string}
+        source: {type: string, enum: [upload, server, install, adopted, peer]}
+        added_at: {type: string, format: date-time}
+        added_by: {type: string, description: 'User name, "installer" or "system" (admin only in the status).'}
+    AssistantModelUploadLimits:
+      type: object
+      properties:
+        chunk_max_bytes: {type: integer, format: int64}
+        head_bytes: {type: integer, format: int64}
+        max_upload_bytes: {type: integer, format: int64, description: Default 16 GiB (QUBESIGHT_MODEL_UPLOAD_MAX_BYTES).}
+        idle_timeout_seconds: {type: integer}
+        expire_seconds: {type: integer}
+    AssistantModelActivation:
+      type: object
+      description: The activation of an incoming/ file on this node (in memory; lost when the control plane restarts, which leaves the old model active). Present while it runs and for 10 minutes after it ended.
+      properties:
+        state: {type: string, enum: [running, done, failed]}
+        file: {type: string}
+        phase: {type: string, enum: [hashing, installing], description: While running - hashing = GGUF header and SHA-256 of the file; installing = replacing the active model.}
+        started_by: {type: string}
+        started_at: {type: string, format: date-time}
+        finished_at: {type: string, format: date-time}
+        hashed_bytes: {type: integer, format: int64}
+        total_bytes: {type: integer, format: int64}
+        model: {type: string, description: When done - the name of the new active model.}
+        code: {type: string, description: "When failed - refused, not_gguf, sha_mismatch, internal ..."}
+        error: {type: string, description: When failed - the Turkish message.}
+        error_en: {type: string, description: When failed - the English message.}
+
+    AssistantModelUpload:
+      type: object
+      properties:
+        id: {type: string, description: '"mu-" and 32 random hex characters.'}
+        kind: {type: string, enum: [chunked]}
+        filename: {type: string}
+        size: {type: integer, format: int64}
+        received: {type: integer, format: int64}
+        started_by: {type: string}
+        started_at: {type: string, format: date-time}
+        last_activity: {type: string, format: date-time}
+        state: {type: string, enum: [receiving, verifying, done, failed]}
+        active: {type: boolean, description: A chunk is flowing or arrived recently.}
+        expires_at: {type: string, format: date-time}
+        error: {type: string, description: "failed: the error code."}
+        message: {type: string}
+        message_en: {type: string}
+    AssistantModelUploadResponse:
+      type: object
+      properties:
+        upload:
+          $ref: '#/components/schemas/AssistantModelUpload'
+        received: {type: integer, format: int64}
+        resumed: {type: boolean}
+        limits:
+          $ref: '#/components/schemas/AssistantModelUploadLimits'
+    AssistantModelCheck:
+      type: object
+      properties:
+        running: {type: boolean}
+        verdict: {type: string, enum: [ok, weak, failed, unknown]}
+        reasons:
+          type: array
+          items:
+            type: object
+            properties:
+              tr: {type: string}
+              en: {type: string}
+        model_name: {type: string}
+        model_sha256: {type: string}
+        file_bytes: {type: integer, format: int64}
+        memory_limit_bytes: {type: integer, format: int64, description: "The assistant container's memory limit (read by the start script from its cgroup, wrapper 3; else the value the compose file passes to the control plane). 0 or absent: not known."}
+        memory_need_bytes: {type: integer, format: int64, description: "Estimate of the memory the model needs with the context the server runs with (the upper-bound formula of `AssistantContextEstimate.need_bytes`); 0 or absent when it could not be estimated."}
+        load_seconds: {type: number}
+        context_tokens: {type: integer, description: "n_ctx the local server reports (the context it was started with)."}
+        n_params: {type: integer, format: int64}
+        tokens_per_second: {type: number}
+        prompt_tokens_per_second: {type: number, description: "Prompt evaluation speed from the server's own timings of the fixed prompts (absent when the server reports none)."}
+        gen_tokens_per_second: {type: number, description: "Generation speed from the same timings; the Ask AI estimate uses both."}
+        prompts:
+          type: array
+          items:
+            type: object
+            properties:
+              name: {type: string, enum: [json_plan, turkish, english]}
+              ok: {type: boolean}
+              error: {type: string}
+              seconds: {type: number}
+              output_tokens: {type: integer}
+        checked_at: {type: string, format: date-time}
+        checked_by: {type: string}
+    AssistantStatus:
+      type: object
+      properties:
+        url: {type: string}
+        url_source: {type: string, enum: [settings, env, default]}
+        reachable: {type: boolean}
+        sleeping: {type: boolean, description: "The server was idle and unloaded the model from memory (llama-server --sleep-idle-seconds); the next question reloads it (~10–15 s). false when the server does not report it."}
+        plain_remote: {type: boolean, description: "The assistant URL is plain http to another machine: the API key, questions and answers cross the network unencrypted."}
+        problem: {type: string}
+        model: {type: string}
+        key_set: {type: boolean}
+        local_models_dir: {type: boolean}
+        model_file: {type: boolean, description: "model.gguf exists on this node with the size its manifest states."}
+        model_name: {type: string, description: The manifest's name; empty when there is no model.}
+        model_size: {type: integer, description: Bytes of the active model (0 when none).}
+        download:
+          $ref: '#/components/schemas/AssistantDownload'
+        active_model:
+          $ref: '#/components/schemas/AssistantModelManifest'
+        model_check:
+          $ref: '#/components/schemas/AssistantModelCheck'
+        model_upload:
+          $ref: '#/components/schemas/AssistantModelUpload'
+        model_activation:
+          $ref: '#/components/schemas/AssistantModelActivation'
+        model_limits:
+          $ref: '#/components/schemas/AssistantModelUploadLimits'
+        definition:
+          $ref: '#/components/schemas/AssistantDefinition'
+        context:
+          $ref: '#/components/schemas/AssistantContext'
+        updated_at: {type: string, format: date-time}
+        updated_by: {type: string}
+        model_notes: {type: string, description: Retired - always empty (the product ships no model; the licence of the model is the customer's).}
+        llm:
+          $ref: '#/components/schemas/AssistantLLMStatus'
+        cluster: {type: boolean, description: This control plane is a cluster member (per-node assistant choice is on).}
+        active_via: {type: string, enum: [local, peer, settings, env], description: "Where this node's requests go now: its own assistant, a peer's, the admin-set address or the environment address."}
+        active_node: {type: string, description: Node whose assistant answers this node's requests (local or peer).}
+        nodes:
+          type: array
+          description: Assistant state per full node, as each node's control plane last published it (every 30 s).
+          items:
+            $ref: '#/components/schemas/AssistantNodeStatus'
+    AssistantContextEstimate:
+      type: object
+      description: Memory estimate of one allowed context size for the active model.
+      properties:
+        tokens: {type: integer}
+        kv_bytes: {type: integer, format: int64, description: "tokens x kv_bytes_per_token (f16 key/value cache; an upper bound)."}
+        need_bytes: {type: integer, format: int64, description: "model file + kv_bytes + 1 GiB flat overhead (compute buffers, runtime, prompt cache). Calibrated on measured lab runs (2026-12-17) and kept above them; a measured out-of-memory kill overrides it (`measured`)."}
+        overhead_bytes: {type: integer, format: int64, description: "need_bytes - model file - kv_bytes: the flat 1 GiB."}
+        rough: {type: boolean, description: "The model's GGUF metadata could not be read: the cache is assumed at file/16384 per token."}
+        measured: {type: string, enum: [oom], description: "oom: this node's server was killed at this size (the start script stepped the context down from it) at the current memory limit; `fits` is false whatever the formula says."}
+        fits: {type: boolean, description: "need_bytes <= the assistant's memory limit; absent when the limit is unknown."}
+        above_model_context: {type: boolean, description: More than the context the model was trained for.}
+    AssistantContext:
+      type: object
+      description: >-
+        Context size of the local model server (2.0.141): the setting, what THIS node's server runs with, and the memory estimates. See `PUT /api/v1/analysis/assistant/local-context`.
+      properties:
+        tokens: {type: integer, description: "The setting (one value for the whole cluster; 4096 by default)."}
+        choices: {type: array, items: {type: integer}, description: "The allowed values: 4096, 8192, 16384, 32768."}
+        server_tokens: {type: integer, description: "The context this node's server was started with (from the start script's state line; 4096 for an older script; 0 = unknown, for instance while it waits for a model)."}
+        wanted_tokens: {type: integer, description: "The value the start script was asked for; differs from server_tokens when it fell back (to 4096 after a start failure, or one step down after two out-of-memory kills)."}
+        reason: {type: string, enum: [oom, start], description: "With phase `fallback` (start script wrapper 4): oom = the server was killed twice at the same context within 30 minutes (exit status 137, most likely the memory limit); the script lowered the context one step (32768, 16384, 8192, 4096) and stays there until the setting, the model or the memory limit changes. start = it died right after its start and the script went on with 4096."}
+        step_at: {type: integer, format: int64, description: "Unix time of the step-down (reason oom)."}
+        supported: {type: boolean, description: "This node's start script reads the setting (wrapper 3 or later). false: the node keeps running at 4096 until its assistant service is updated."}
+        phase: {type: string, enum: [none, needs_update, restarting, fallback, ok], description: "none: no local server on this node. needs_update: older start script. restarting: the server has not been started with the setting yet. fallback: the server could not start with the setting and runs 4096 (most often the memory limit). ok."}
+        waiting_requests: {type: integer, description: "While `phase` is `restarting` and the old server is still running: the number of local model requests running on this node (the holder of the single slot plus requests served for other nodes) that the restart waits for. They are not stopped. Absent or 0: nothing holds the restart. 2.0.141."}
+        memory_limit_bytes: {type: integer, format: int64}
+        memory_limit_source: {type: string, enum: [container, env], description: "container: read by the start script from its own cgroup. env: the value the compose file passes to the control plane (QUBESIGHT_ASSISTANT_MEMORY)."}
+        model_bytes: {type: integer, format: int64}
+        model_slow: {type: boolean, description: "The model file alone is at least 85 % of the memory limit: the model runs very slowly on this node even if the server is never killed (absent when the limit is unknown or the file is smaller). The pre-save warning of the context setting says so."}
+        kv_bytes_per_token: {type: integer, format: int64, description: "Layers x kv heads x (key + value width) x 2 bytes from the model's GGUF metadata; 0 or absent when the metadata could not be read (then there are no estimates)."}
+        model_context_tokens: {type: integer, description: The context the model was trained for (GGUF metadata), when it states one.}
+        overhead_bytes: {type: integer, format: int64, description: "The part of every estimate that does not depend on the model or the context: the flat 1 GiB (compute buffers, runtime, prompt cache)."}
+        estimates:
+          type: array
+          items:
+            $ref: '#/components/schemas/AssistantContextEstimate'
+    AssistantDefinition:
+      type: object
+      description: >-
+        The start script of THIS node's assistant service (2.0.141). The script lives in the compose file on the host: a signed patch replaces images only, so an installation made with
+        2.0.140 or earlier keeps the old script, which serves the old model file and never loads an uploaded one. The 2.0.141 script writes `wrapper=N` into the state file of the models
+        volume; the control plane reads it (2 = model handling, 3 = also the context size setting and the memory limit, 4 = also the death record and the automatic step-down of the context after two kills; a wrapper-2 node is `current` here and keeps working at a 4096 context, see `context.supported`). While `state` is `outdated` the model routes that change the model refuse with 409 `assistant_update_required` and the screen shows the
+        action instead of the upload form; the assistant keeps answering with the earlier model.
+      properties:
+        state: {type: string, enum: [current, outdated, unknown, none], description: "current: the 2.0.141 script. outdated: an earlier script. unknown: the service has not written its state yet. none: no assistant service on this node (profile off, or an external address)."}
+        wrapper: {type: integer, description: "The generation the service reported (0 when it reports none, i.e. 2.0.140 or earlier)."}
+        wrapper_required: {type: integer, description: The generation this version expects.}
+        action: {type: string, enum: [update_assistant], description: "Present while `state` is `outdated`: `./install.sh --update-assistant` (single server or a node installed with the setup script) or Re-render node files (cluster node added with the wizard)."}
+    AssistantNodeStatus:
+      type: object
+      properties:
+        node: {type: string}
+        self: {type: boolean, description: The node that answered this request.}
+        service: {type: boolean, description: The node has an assistant service.}
+        gate: {type: string, enum: [running, waiting_model, disabled_resources], description: "The service's own state: model loaded, waiting for the model file, or off because the node has less than 11 GiB memory / 4 cores."}
+        definition: {type: string, enum: [current, outdated, unknown], description: "The start script of the node's assistant service (see `AssistantDefinition`). `outdated`: the node still runs the script of 2.0.140 or earlier; it keeps answering with its earlier model and does not copy the cluster's model until it is updated. Empty for a node that has no service or is still on an older version. 2.0.141."}
+        mem_gib: {type: number}
+        cpus: {type: integer}
+        model_file: {type: boolean}
+        healthy: {type: boolean, description: "The node's control plane reaches its own assistant."}
+        model_sync: {type: string, enum: [running, failed], description: Copy of the model from a peer.}
+        model_sync_error: {type: string, description: Admin only.}
+        model_sha256: {type: string, description: "SHA-256 of the model on this node (empty when it has none or the hash is still being computed). Published by the node's own 30 s tick. 2.0.141."}
+        model_name: {type: string, description: Name of the model on this node. 2.0.141.}
+        model_current: {type: boolean, description: "The node's model is the cluster's current model (`assistant_model_current`). False when the node has no model, holds another one, or the model was deleted cluster-wide; true for a node that has a model while no cluster row exists yet. 2.0.141."}
+        wrapper: {type: integer, description: "Generation of the node's assistant start script (3 = reads the context size setting). 2.0.141."}
+        context_tokens: {type: integer, description: "The context the node's server runs with (0 = unknown). The setting itself is one cluster-wide value that every node applies to its own server. 2.0.141."}
+        context_asked: {type: integer, description: "The cluster-wide context setting as this node sees it (what its server was asked for). Differs from `context_tokens` while the server restarts or after a fall back. 2.0.141."}
+        context_phase: {type: string, enum: [needs_update, restarting, fallback, ok], description: "This node's state for the context setting (see `AssistantContext.phase`). `fallback`: the server could not start with `context_asked` (memory limit) and runs 4096. 2.0.141."}
+        context_waiting_requests: {type: integer, description: "Local requests this node's pending context change waits for (see `AssistantContext.waiting_requests`). 2.0.141."}
+        context_reason: {type: string, enum: [oom, start], description: "With `context_phase` fallback: why this node runs below the asked context (see `AssistantContext.reason`). 2.0.141."}
+        uses_reason: {type: string, enum: [slow], description: "`slow`: this node's requests go to a peer although its own assistant is healthy, because this node's own model generates below 1.5 tokens/s and a healthy peer with the cluster's current model (and at least this node's context) publishes at least 3 times that speed. The decision is re-evaluated every 3 minutes; requests return when a fresh measurement shows more than 3 tokens/s. 2.0.141."}
+        gen_tps: {type: number, description: "This node's measured generation speed in tokens/s (real local calls and the re-measurement, else the fitness check); absent when not measured. The other nodes read it for the `slow` rule. 2.0.141."}
+        prompt_tps: {type: number, description: "This node's measured prompt-evaluation speed in tokens/s; absent when not measured. 2.0.141."}
+        model_slow: {type: boolean, description: "The model file alone is at least 85 % of this node's memory limit: the weights cannot stay in memory, the model runs very slowly here even when the server is not killed. 2.0.141."}
+        memory_limit_bytes: {type: integer, format: int64, description: "This node's own assistant memory limit (the limit is per node; the context setting is not). 0 or absent: not known. 2.0.141."}
+        context_estimates:
+          type: array
+          description: "This node's own memory estimates for the allowed context sizes, against its own limit (`fits`). 2.0.141."
+          items:
+            $ref: '#/components/schemas/AssistantContextEstimate'
+        model_check_verdict: {type: string, enum: [ok, weak, failed, unknown, running], description: "Verdict of the fitness check of this node's model, as the node last published it (empty: no check result for the model yet). 2.0.141."}
+        model_check_at: {type: string, format: date-time, description: When that check finished. 2.0.141.}
+        uses_node: {type: string, description: Node whose assistant this node uses now.}
+        uses_via: {type: string, enum: [local, peer, settings, env]}
+        checked_at: {type: string, format: date-time}
+        stale: {type: boolean, description: Not updated for 2 minutes (node down or its control plane not running).}
+    AssistantLLMStatus:
+      type: object
+      properties:
+        enterprise: {type: boolean}
+        active: {type: boolean, description: A provider is active and the licence is Enterprise; questions go to it.}
+        provider: {type: string}
+        kind: {type: string}
+        model: {type: string}
+        last_error: {type: string, description: Last provider error on this node (admin only).}
+        last_error_msg:
+          type: object
+          description: The same error as a readable tr / en hint (what to check).
+          properties:
+            tr: {type: string}
+            en: {type: string}
+        last_error_at: {type: string, format: date-time}
+        last_ok_at: {type: string, format: date-time}
+        cooling_down: {type: boolean, description: The provider failed less than 60 s ago; the local model answers meanwhile.}
+        last_error_vendor: {type: string, description: "What the provider itself said (the message of its reply), trimmed to 200 characters and sanitised (key-like tokens, URL query strings removed). Admin only. 2.0.140."}
+        failing: {type: boolean, description: "The active provider's last request was refused and none has succeeded since (this node). 2.0.140."}
+    LLMProvider:
+      type: object
+      properties:
+        id: {type: integer}
+        name: {type: string}
+        kind: {type: string, enum: [openai, anthropic, azure_openai, azure_foundry, gemini, mistral, bedrock, openai_compatible, ollama]}
+        base_url: {type: string}
+        model: {type: string, description: Model id; Azure OpenAI deployment name; Bedrock model or inference-profile id.}
+        api_version: {type: string}
+        region: {type: string}
+        access_key_id: {type: string}
+        ca_pem: {type: string}
+        mask_literals: {type: boolean, description: 'Legacy flag, kept consistent with the data policy (false only for `open`).'}
+        data_policy: {type: string, enum: [open, smart, strict], description: 'Stored data policy (options); empty when derived from mask_literals.'}
+        effective_data_policy: {type: string, enum: [open, smart, strict], description: 'What the provider receives: `smart` (default; SQL values as type tokens, attack traces kept), `strict` (no SQL text) or `open` (unmasked). Providers saved before 2.0.98 map mask_literals true → smart, false → open.'}
+        timeout_seconds: {type: integer}
+        active: {type: boolean}
+        has_secret: {type: boolean}
+        has_session_token: {type: boolean}
+        workspace_id: {type: string, description: "Anthropic: sent as anthropic-workspace-id (key not scoped to a workspace)."}
+        organization: {type: string, description: "OpenAI / OpenAI-compatible: sent as OpenAI-Organization."}
+        project: {type: string, description: "OpenAI / OpenAI-compatible: sent as OpenAI-Project."}
+        azure_auth: {type: string, enum: [key, entra, managed_identity], description: "Azure OpenAI / Azure AI Foundry auth: API key (default), Microsoft Entra ID client credentials (scope https://cognitiveservices.azure.com/.default, token cached until expiry) or the Azure VM managed identity (IMDS). Gemini via Vertex AI (Google service account) is not supported yet."}
+        tenant_id: {type: string, description: Entra tenant id or domain.}
+        client_id: {type: string, description: Entra application id, or the user-assigned managed identity's client id (empty = system-assigned).}
+        authority_host: {type: string, description: "Entra authority (https); empty = https://login.microsoftonline.com."}
+        has_client_secret: {type: boolean}
+        header_names:
+          type: array
+          items: {type: string}
+          description: Names of the stored extra headers; values are encrypted and never returned.
+        header_warnings:
+          type: array
+          items: {type: string}
+          description: Stored extra headers that override an auth header (Authorization, api-key, x-api-key …).
+        last_test_at: {type: string, format: date-time}
+        last_test_ok: {type: boolean}
+        last_test_ms: {type: integer}
+        last_test_error: {type: string}
+        updated_at: {type: string, format: date-time}
+        updated_by: {type: string}
+    LLMProviderInput:
+      type: object
+      required: [name, kind]
+      properties:
+        id: {type: integer, description: test / models only — reuse the stored secrets of this provider.}
+        name: {type: string, maxLength: 80}
+        kind: {type: string, enum: [openai, anthropic, azure_openai, azure_foundry, gemini, mistral, bedrock, openai_compatible, ollama]}
+        base_url: {type: string, description: "Optional for OpenAI, Anthropic, Gemini, Mistral (vendor default) and Bedrock (VPC endpoint). Azure OpenAI: https://<name>.openai.azure.com. Azure AI Foundry: https://<name>.services.ai.azure.com/models. Ollama: http://host:11434. OpenAI-compatible: base including /v1."}
+        model: {type: string}
+        api_version: {type: string, description: "Azure only (default 2024-10-21 / 2024-05-01-preview)."}
+        region: {type: string, description: Bedrock only.}
+        access_key_id: {type: string, description: "Bedrock: AWS access key id; empty = Bedrock API key in `secret`, or the instance role when `secret` is empty too."}
+        secret: {type: string, writeOnly: true, description: API key (or AWS secret access key). Empty keeps the stored value.}
+        session_token: {type: string, writeOnly: true}
+        clear_session_token: {type: boolean}
+        workspace_id: {type: string, description: "Anthropic: sent as anthropic-workspace-id (key not scoped to a workspace)."}
+        organization: {type: string, description: "OpenAI / OpenAI-compatible: sent as OpenAI-Organization."}
+        project: {type: string, description: "OpenAI / OpenAI-compatible: sent as OpenAI-Project."}
+        azure_auth: {type: string, enum: [key, entra, managed_identity], description: "Azure OpenAI / Azure AI Foundry auth: API key (default), Microsoft Entra ID client credentials (scope https://cognitiveservices.azure.com/.default, token cached until expiry) or the Azure VM managed identity (IMDS). Gemini via Vertex AI (Google service account) is not supported yet."}
+        tenant_id: {type: string, description: Entra tenant id or domain.}
+        client_id: {type: string, description: Entra application id, or the user-assigned managed identity's client id (empty = system-assigned).}
+        authority_host: {type: string, description: "Entra authority (https); empty = https://login.microsoftonline.com."}
+        client_secret: {type: string, writeOnly: true, description: Entra client secret (azure_auth=entra). Empty keeps the stored value.}
+        headers:
+          type: object
+          additionalProperties: {type: string}
+          maxProperties: 20
+          description: "Extra HTTP headers for every provider kind, stored encrypted and never returned or logged. Omitted keeps the stored set; an empty value keeps that header's stored value. Hop-by-hop headers, Host, Content-Length, Content-Type, Proxy-* and Sec-* are rejected (400); overriding an auth header is allowed and reported in `header_warnings`."
+        ca_pem: {type: string, description: Extra root CA (PEM) for servers signed by an internal CA.}
+        mask_literals: {type: boolean, description: 'Legacy; used only when data_policy is not given (true → smart, false → open).'}
+        data_policy: {type: string, enum: [open, smart, strict], description: 'What event data the provider may see. New providers default to smart. Audited (provider audit record carries data_policy).'}
+        timeout_seconds: {type: integer, minimum: 5, maximum: 120, default: 30}

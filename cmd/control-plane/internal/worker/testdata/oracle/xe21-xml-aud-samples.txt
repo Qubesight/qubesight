@@ -1,0 +1,16 @@
+><StatementId>3</StatementId><EntryId>3</EntryId><Extended_Timestamp>2026-11-27T07:35:59.034278Z</Extended_Timestamp><DB_User>APP</DB_User><OS_User>oracle</OS_User><Userhost>db1.example.com</Userhost><OS_Process>1574</OS_Process><Terminal>pts/0</Terminal><Instance_Number>0</Instance_Number><Object_Schema>SYS</Object_Schema><Object_Name>DUAL</Object_Name><Action>3</Action><Returncode>0</Returncode><Scn>2999839</Scn><Comment_Text>DB_UNIQUE_NAME=&quot;XE&quot;</Comment_Text><DBID>1111111111</DBID><Current_User>APP</Current_User>
+<Sql_Text>SELECT DECODE(USER, &apos;XS$NULL&apos;,  XS_SYS_CONTEXT(&apos;XS$SESSION&apos;,&apos;USERNAME&apos;), USER) FROM SYS.DUAL</Sql_Text>
+</AuditRecord>
+<AuditRecord><Audit_Type>1</Audit_Type><Session_Id>70038</Session_Id><StatementId>7</StatementId><EntryId>4</EntryId><Extended_Timestamp>2026-11-27T07:35:59.059539Z</Extended_Timestamp><DB_User>APP</DB_User><OS_User>oracle</OS_User><Userhost>db1.example.com</Userhost><OS_Process>1574</OS_Process><Terminal>pts/0</Terminal><Instance_Number>0</Instance_Number><Object_Schema>APP</Object_Schema><Object_Name>ORDERS</Object_Name><Action>2</Action><TransactionId>0A001F0074020000</TransactionId><Returncode>0</Returncode><Scn>2999840</Scn><Comment_Text>DB_UNIQUE_NAME=&quot;XE&quot;</Comment_Text><DBID>1111111111</DBID><Current_User>APP</Current_User>
+<Sql_Text>INSERT INTO app.orders VALUES(50001,&apos;T115O-u21f-1&apos;)</Sql_Text>
+</AuditRecord>
+<AuditRecord><Audit_Type>1</Audit_Type><Session_Id>70038</Session_
+---AUD
+CLIENT TERMINAL:[5] 'pts/0'
+STATUS:[1] '0'
+DBID:[0] ''
+SESSIONID:[0] ''
+USERHOST:[0] ''
+CLIENT ADDRESS:[0] ''
+ACTION NUMBER:[3] '100'
+

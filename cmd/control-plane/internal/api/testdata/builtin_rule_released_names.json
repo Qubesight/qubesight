@@ -1,0 +1,188 @@
+{
+ "audit-disabled": [
+  "Denetim / günlükleme kapatma girişimi"
+ ],
+ "change-unapproved": [
+  "Onaysız veritabanı değişikliği"
+ ],
+ "cold-export-lag": [
+  "Kilitli depoya aktarım gecikti"
+ ],
+ "cold-store-tamper": [
+  "Kilitli depoya müdahale"
+ ],
+ "cold-store-unreachable": [
+  "Kilitli depoya ulaşılamıyor"
+ ],
+ "cold-violation": [
+  "Log verisi kilitli kopyadan farklı"
+ ],
+ "guardium-agent-down": [
+  "Guardium S-TAP / ajan pasif"
+ ],
+ "guardium-archive-missing": [
+  "Guardium arşivi gelmedi"
+ ],
+ "guardium-data-stale": [
+  "Guardium sağlık verisi güncellenmiyor"
+ ],
+ "guardium-excessive-activity": [
+  "Guardium: aşırı aktivite (ignore önerisi)"
+ ],
+ "guardium-gim-fault": [
+  "GIM istemcisi sorunlu"
+ ],
+ "guardium-live-not-in-archive": [
+  "Canlı kayıt arşivde yok"
+ ],
+ "guardium-policy-alert": [
+  "Guardium politika alarmı"
+ ],
+ "guardium-resource": [
+  "Guardium cihaz kaynağı kritik"
+ ],
+ "guardium-restore-mismatch": [
+  "Guardium arşivi eksik ya da yanlış aktarıldı"
+ ],
+ "guardium-stap-events": [
+  "Guardium S-TAP / GIM uyarı olayı"
+ ],
+ "guardium-unit-down": [
+  "Guardium cihazı çevrimdışı"
+ ],
+ "guardium-unit-tls": [
+  "Guardium cihaz sertifikasına güvenilmiyor"
+ ],
+ "health-audit-write": [
+  "Self-audit kayıtları yazılamıyor",
+  "Denetim kayıtları yazılamıyor"
+ ],
+ "health-backup-failed": [
+  "Yedek koşusu başarısız"
+ ],
+ "health-backup-overdue": [
+  "Yedek gecikmiş ya da kapalı",
+  "Yedek gecikmiş ya da devre dışı"
+ ],
+ "health-component": [
+  "Platform bileşeni erişilemiyor"
+ ],
+ "health-disk": [
+  "Disk dolu"
+ ],
+ "health-disk-forecast": [
+  "Disk yakında dolacak (tahmin)"
+ ],
+ "health-dr-drill": [
+  "Geri yükleme provası başarısız ya da gecikmiş"
+ ],
+ "health-forwarding": [
+  "Self-audit syslog/SIEM akışı geride",
+  "Denetim kaydı syslog/SIEM akışı geride"
+ ],
+ "health-history-import": [
+  "CloudWatch geçmiş içe aktarma durdu"
+ ],
+ "health-host-cpu": [
+  "Sunucu işlemcisi yoğun"
+ ],
+ "health-host-memory": [
+  "Sunucu belleği dolu"
+ ],
+ "health-install-dir": [
+  "Kurulum dizini eksik"
+ ],
+ "health-license-end": [
+  "Lisans bitiyor: bulut alım kaynakları duraklayacak"
+ ],
+ "health-login-heartbeat": [
+  "Denetim kaydı yolu (giriş kalp atışı)"
+ ],
+ "health-logmine-failed": [
+  "Loglardan hassas veri keşfi başarısız"
+ ],
+ "health-no-channel": [
+  "Etkin bildirim kanalı yok"
+ ],
+ "health-notification": [
+  "Bildirim kanalı sorunlu"
+ ],
+ "health-restore-failed": [
+  "Restore hataları"
+ ],
+ "health-rollup-lag": [
+  "Dashboard ön-hesap katmanı geride"
+ ],
+ "health-scan-failed": [
+  "Hassas veri taraması başarısız"
+ ],
+ "health-storage-lifecycle": [
+  "Disk koruması devrede"
+ ],
+ "health-update": [
+  "Otomatik güncelleme sorunu ya da bekleyen sürüm"
+ ],
+ "login-burst": [
+  "Başarısız giriş yoğunluğu (kaba kuvvet)"
+ ],
+ "masking-drift": [
+  "Veritabanı maskesi kaldırıldı ya da değişti"
+ ],
+ "masking-exemption-granted": [
+  "Maskesiz görme yetkisi verildi"
+ ],
+ "masking-live-change": [
+  "Maskeleme değiştiren komut çalıştı"
+ ],
+ "noise-burst": [
+  "Ani log patlaması (gürültü yönetimi)"
+ ],
+ "priv-change": [
+  "Yetki / hesap değişikliği (GRANT, REVOKE, CREATE USER)"
+ ],
+ "sensitive-ddl": [
+  "Hassas tabloda şema değişikliği (DDL)"
+ ],
+ "sensitive-delete": [
+  "Hassas tabloda DELETE / TRUNCATE"
+ ],
+ "sensitive-insert": [
+  "Hassas tabloya INSERT"
+ ],
+ "sensitive-mass-read": [
+  "Hassas verilerde toplu okuma"
+ ],
+ "sensitive-off-hours": [
+  "Mesai dışı hassas veri erişimi"
+ ],
+ "sensitive-read": [
+  "Hassas veri okuma (kişi)"
+ ],
+ "sensitive-update": [
+  "Hassas tabloda UPDATE"
+ ],
+ "source-cluster-failover": [
+  "Küme yük devri"
+ ],
+ "source-silence": [
+  "Log kaynağı sessiz (audit kapatılmış olabilir)"
+ ],
+ "sqli-command": [
+  "SQL enjeksiyonu: komut çalıştırma"
+ ],
+ "sqli-data": [
+  "SQL enjeksiyonu: veri çekme"
+ ],
+ "sqli-exploitation": [
+  "SQL enjeksiyonu: istismar"
+ ],
+ "sqli-probing": [
+  "SQL enjeksiyonu: keşif"
+ ],
+ "sqli-side-channel": [
+  "SQL enjeksiyonu: zamanlama yan kanalı"
+ ],
+ "sqli-then-tampering": [
+  "SQL enjeksiyonu ardından veri/şema kurcalama"
+ ]
+}

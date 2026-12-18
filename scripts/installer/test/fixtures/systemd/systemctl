@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Fake systemctl (tests only; added to PATH at the test's request): tests the Podman boot service work of install.sh/uninstall.sh/setup.sh.
+# The state is in the FAKE_SYSTEMCTL_STATE directory: an "enabled_<unit>" file shows that the unit is enabled.
+#   FAKE_SYSTEMCTL_UNITS="podman-restart.service ..."   existing units (default: podman-restart.service podman.service)
+#   FAKE_SYSTEMCTL_FAIL=enable|disable                    that operation fails
+STATE="${FAKE_SYSTEMCTL_STATE:?FAKE_SYSTEMCTL_STATE is required}"
+mkdir -p "$STATE"
+printf 'systemctl %s\n' "$*" >>"$STATE/calls.log"
+units=" ${FAKE_SYSTEMCTL_UNITS:-podman-restart.service podman.service} "
+# 2.0.141: the units install.sh writes itself (under QS_SYSTEMD_DIR; template examples qubesight-podman-start@<project>.service) exist too.
+own_unit() { local u="$1" f="${QS_SYSTEMD_DIR:-/nonexistent}"; [ -f "$f/$u" ] || { case "$u" in *@*.service) [ -f "$f/${u%%@*}@.service" ] ;; *) return 1 ;; esac; }; }
+args=(); quiet=0
+for a in "$@"; do case "$a" in --quiet|-q) quiet=1 ;; --now|--no-pager) ;; *) args+=("$a") ;; esac; done
+cmd="${args[0]:-}"; unit="${args[1]:-}"
+case "$cmd" in
+  cat) if own_unit "$unit"; then echo "# $unit"; else case "$units" in *" $unit "*) echo "# /usr/lib/systemd/system/$unit" ;; *) echo "No files found for $unit." >&2; exit 1 ;; esac; fi ;;
+  is-enabled)
+    if [ -f "$STATE/enabled_$unit" ]; then [ "$quiet" = 1 ] || echo enabled; exit 0; fi
+    case "$units" in *" $unit "*) [ "$quiet" = 1 ] || echo disabled; exit 1 ;; *) echo "Failed to get unit file state for $unit" >&2; exit 1 ;; esac ;;
+  enable)
+    [ "${FAKE_SYSTEMCTL_FAIL:-}" = enable ] && { echo "Failed to enable unit: Access denied" >&2; exit 1; }
+    if own_unit "$unit"; then : >"$STATE/enabled_$unit"; else case "$units" in *" $unit "*) : >"$STATE/enabled_$unit" ;; *) echo "Unit $unit does not exist" >&2; exit 1 ;; esac; fi ;;
+  disable)
+    [ "${FAKE_SYSTEMCTL_FAIL:-}" = disable ] && { echo "Failed to disable unit: Access denied" >&2; exit 1; }
+    rm -f "$STATE/enabled_$unit" ;;
+  *) : ;;
+esac
+exit 0

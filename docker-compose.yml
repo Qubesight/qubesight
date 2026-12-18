@@ -1,0 +1,950 @@
+# QubeSight single-host (standalone) stack.
+#
+# A clean installation is a single command:        ./install.sh
+# (generates the secrets -> .env + secrets/, builds the images, starts all services and verifies health)
+#
+# If you want to run it by hand, first generate .env/secrets with `./install.sh --no-start`, then:
+#   docker compose up -d --build
+# All settings are in .env (template: .env.example). Secrets are not kept in this file.
+#
+# Optional services are enabled with profiles (COMPOSE_PROFILES, in .env):
+#   restore   -> MySQL for Guardium archive restore (enabled by default)
+#   assistant -> question-answer assistant (local language model, ~3 GB memory; disabled by default)
+#   minio   -> MinIO S3. (1) If the cold store is on the local MinIO (QUBESIGHT_COLD_MODE=local, the install.sh default) the control-plane
+#             writes the 10-minute blocks of activity logs here as Object Lock (COMPLIANCE) Parquet files; the control-plane creates the
+#             bucket (qubesight-worm). (2) Optional: ClickHouse's S3 cold tier
+#             (CLICKHOUSE_STORAGE_CONFIG=./pipeline/clickhouse/storage.xml; default is local disk). Because MinIO's official images were removed from
+#             Docker Hub/Quay, it is built from source (deploy/minio); you can supply your own image with MINIO_IMAGE/MINIO_MC_IMAGE.
+
+name: qubesight
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "5"
+
+services:
+  # The Redpanda (uid 101) and ClickHouse cold tier directories are bind mounts (the path did not change on existing installations); ownership is fixed
+  # on first start so that uid 101 can write. On Docker Desktop chown may have no effect; it is harmless.
+  data-init:
+    image: alpine:3.25.0
+    container_name: ${COMPOSE_PROJECT_NAME:-qubesight}_data_init
+    command: ["sh", "-c", "mkdir -p /redpanda /clickhouse_cold && chown -R 101:101 /redpanda /clickhouse_cold || true"]
+    volumes:
+      - ${QUBESIGHT_DATA_DIR:-.}/redpanda_data:/redpanda
+      - ${CLICKHOUSE_COLD_DIR:-./clickhouse_cold}:/clickhouse_cold
+    restart: "no"
+
+  redpanda:
+    restart: unless-stopped
+    image: docker.redpanda.com/redpandadata/redpanda:v26.2.8
+    container_name: ${COMPOSE_PROJECT_NAME:-qubesight}_redpanda
+    logging: *default-logging
+    command:
+      - redpanda
+      - start
+      - --smp
+      - "${REDPANDA_SMP:-1}"
+      - --memory
+      - ${REDPANDA_MEMORY:-1G}
+      - --reserve-memory
+      - 0M
+      - --overprovisioned
+      - --node-id
+      - "0"
+      - --kafka-addr
+      - PLAINTEXT://0.0.0.0:29092,OUTSIDE://0.0.0.0:9092
+      # OUTSIDE: the address advertised for producers outside the host (Filebeat etc.). QUBESIGHT_PUBLIC_HOST
+      # must be the name/IP by which this server is reached remotely (install.sh asks for/detects it).
+      - --advertise-kafka-addr
+      - PLAINTEXT://redpanda:29092,OUTSIDE://${QUBESIGHT_PUBLIC_HOST:-localhost}:${KAFKA_PORT:-9092}
+      - --pandaproxy-addr
+      - PLAINTEXT://0.0.0.0:28082,OUTSIDE://0.0.0.0:8082
+      - --advertise-pandaproxy-addr
+      - PLAINTEXT://redpanda:28082,OUTSIDE://${QUBESIGHT_PUBLIC_HOST:-localhost}:${PANDAPROXY_PORT:-8082}
+      - --default-log-level=info
+    # The REST proxy (8082) and schema registry (8081) are not used by the product and ask for no credentials: they are not published to the host. The admin API (9644)
+    # is used only from this machine and with credentials (admin_api_require_auth; kafka-auth.sh enables it).
+    # Open file limit: Docker 29 / containerd 2 give containers a soft limit of 1024 by default. When Redpanda (seastar) hits 1024,
+    # accept4 gets EMFILE and that listener never accepts connections again (lab witness .128, 15 November). Redpanda needs a high limit.
+    ulimits:
+      nofile: {soft: 1048576, hard: 1048576}
+    ports:
+      # QS_KAFKA_PLAIN_BIND: when the cluster "-cluster-ingest-tls --only" closes the plain external Kafka ingest it writes 127.0.0.1 (the listener is closed to the outside; because Compose merges list
+      # additions, the cluster file cannot remove this line). While empty, BIND_PUBLIC applies.
+      - "${QS_KAFKA_PLAIN_BIND:-${BIND_PUBLIC:-0.0.0.0}}:${KAFKA_PORT:-9092}:9092"
+      - "127.0.0.1:${REDPANDA_ADMIN_PORT:-9644}:9644"
+    volumes:
+      - ${QUBESIGHT_DATA_DIR:-.}/redpanda_data:/var/lib/redpanda/data
+    # Kafka authentication (SASL/SCRAM + ACL; docs/KAFKA_AUTH.md): rpk inside the container (health check, admin commands, the update
+    # service's consumer group polling) connects as the superuser qs-admin. install.sh / the setup wizard writes the file (RPK_USER, RPK_PASS, RPK_SASL_MECHANISM; 0600)
+    # after it enables SASL on the broker. On an installation without SASL the file does not exist: if rpk is given RPK_USER, even empty,
+    # it tries SASL and a broker without SASL rejects it, so the variables are not in compose but in this file, which exists only while SASL is on.
+    env_file:
+      - path: ${QUBESIGHT_SECRETS_DIR:-./secrets}/kafka_rpk.env
+        required: false
+    healthcheck:
+      # Tries first with the credentials (SASL on), then without (first start before SASL was enabled, or the moment of migration).
+      test: ["CMD-SHELL", "rpk cluster info -X brokers=localhost:9092 >/dev/null 2>&1 || env -u RPK_USER -u RPK_PASS -u RPK_SASL_MECHANISM rpk cluster info -X brokers=localhost:9092 >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    depends_on:
+      data-init:
+        condition: service_completed_successfully
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          # 1536M, not 1G: Redpanda 26.2 (Seastar) reads the container limit and refuses to start when --memory (1G) is not below it ("insufficient physical
+          # memory: needed 1073741824 available 1004535808": restart loop, found by the first real install of 2.0.141). 23.2 did not check. Headroom for the non-Seastar memory too.
+          memory: 1536M
+
+  minio:
+    profiles: ["minio"]
+    restart: unless-stopped
+    # The official MinIO images were removed from Docker Hub/Quay: the server and mc tags are built from source (deploy/minio/Containerfile).
+    image: ${MINIO_IMAGE:-qubesight/minio:RELEASE.2025-10-15T17-29-55Z-qs4}
+    build:
+      context: ./deploy/minio
+      dockerfile: Containerfile
+    container_name: ${COMPOSE_PROJECT_NAME:-qubesight}_minio
+    logging: *default-logging
+    # No web Console (2.0.141): nothing in the product uses it and the build is not fixed for SN-2026-014 / CVE-2026-113466 (docs/plans/VENDOR_IMAGES_2_0_141.md 4.8).
+    command: server /data
+    environment:
+      MINIO_BROWSER: "off"
+      # The root credentials are random values that install.sh/the setup wizard generates into .env (the cold store access key is the same).
+      MINIO_ROOT_USER: "${MINIO_ROOT_USER:-qubesight}"
+      MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD:?run ./install.sh first, it creates .env and secrets/}"
+    ports:
+      - "${BIND_ADMIN:-127.0.0.1}:${MINIO_S3_PORT:-9000}:9000" # S3 API
+    volumes:
+      - ${QUBESIGHT_DATA_DIR:-.}/minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+
+  minio-init:
+    profiles: ["minio"]
+    image: ${MINIO_MC_IMAGE:-qubesight/minio:RELEASE.2025-10-15T17-29-55Z-qs4}
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: "${MINIO_ROOT_USER:-qubesight}"
+      MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD:?run ./install.sh first, it creates .env and secrets/}"
+    entrypoint: >
+      sh -c "
+      until mc alias set qube http://minio:9000 \"$$MINIO_ROOT_USER\" \"$$MINIO_ROOT_PASSWORD\"; do echo 'waiting for minio...'; sleep 2; done;
+      mc mb --ignore-existing qube/qubesight-logs;
+      echo 'MinIO bucket qubesight-logs ready';
+      "
+    restart: "no"
+
+  clickhouse:
+    restart: unless-stopped
+    # 2.0.141: the ClickHouse server image of the lock (deploy/images.lock, clickhouse/clickhouse-server) with the Ubuntu security update of glibc (deploy/derived/clickhouse;
+    # the server maps exactly these libraries). Built from source like the MinIO image; the base is pinned by digest.
+    image: qubesight/log-db:26.8.65.19-qs1
+    build:
+      context: ./deploy/derived/clickhouse
+      dockerfile: Containerfile
+      args:
+        CH_IMAGE: docker.io/clickhouse/clickhouse-server@sha256:eecff5f5565942683ac41ad0a897b8eaf1dbd9fd27c17aee2a755c6a2e1b45f5
+    container_name: ${COMPOSE_PROJECT_NAME:-qubesight}_clickhouse
+    logging: *default-logging
+    # Start wrapper (2.0.140): ClickHouse 24.3 cannot see the container memory limit on Docker 29 / cgroup v2, the 0.80 ratio is applied to the server's WHOLE
+    # memory and a heavy query gets the container killed by the kernel. The wrapper finds the limit itself (the environment variable below = this service's
+    # memory limit), writes an explicit max_server_memory_usage and runs the image's own entrypoint. See pipeline/clickhouse/qs-start.sh.
+    entrypoint: ["/bin/bash", "/usr/local/bin/qs-clickhouse-start.sh"]
+    ports:
+      - "${BIND_ADMIN:-127.0.0.1}:${CLICKHOUSE_HTTP_PORT:-8123}:8123"
+      - "${BIND_ADMIN:-127.0.0.1}:${CLICKHOUSE_NATIVE_PORT:-9002}:9000"
+    environment:
+      CLICKHOUSE_USER: "default"
+      CLICKHOUSE_PASSWORD: "${CLICKHOUSE_PASSWORD:?run ./install.sh first, it creates .env and secrets/}"
+      QS_CLICKHOUSE_MEMORY_LIMIT: "${CLICKHOUSE_MEMORY:-4G}"
+      # storage.xml (S3 cold tier) reads from these variables (from_env); the password is not written to the configuration file.
+      MINIO_ACCESS_KEY: "${MINIO_ROOT_USER:-qubesight}"
+      MINIO_SECRET_KEY: "${MINIO_ROOT_PASSWORD:?run ./install.sh first, it creates .env and secrets/}"
+    # Open file limit: the container engine's default soft limit may be 1024 (Docker 29 / containerd 2); ClickHouse opens many part
+    # files and connections (the same value is used in the cluster node rendering: ee/clusternode/render.go).
+    ulimits:
+      nofile: {soft: 262144, hard: 262144}
+    volumes:
+      - ${QUBESIGHT_DATA_DIR:-.}/clickhouse_data:/var/lib/clickhouse
+      # Cold tier policy (tiered_s3_storage): default is local disk (storage.local.xml); storage.xml for MinIO/S3.
+      - ${CLICKHOUSE_STORAGE_CONFIG:-./pipeline/clickhouse/storage.local.xml}:/etc/clickhouse-server/config.d/storage.xml:ro
+      - ${CLICKHOUSE_COLD_DIR:-./clickhouse_cold}:/var/lib/clickhouse_cold
+      - ./pipeline/clickhouse/memory.xml:/etc/clickhouse-server/config.d/memory.xml:ro
+      - ./pipeline/clickhouse/qs-start.sh:/usr/local/bin/qs-clickhouse-start.sh:ro
+      # S3 identity: by default only the keys in the query; in the cloud (AWS Marketplace) the server role: s3-auth.instance-role.xml.
+      - ${CLICKHOUSE_S3_AUTH_CONFIG:-./pipeline/clickhouse/s3-auth.none.xml}:/etc/clickhouse-server/config.d/s3-auth.xml:ro
+      # TTL on ClickHouse's own system logs (otherwise they grow larger than the real data under ingest load; docs/PERFORMANCE.md).
+      - ./pipeline/clickhouse/system-logs.xml:/etc/clickhouse-server/config.d/system-logs.xml:ro
+      - ./pipeline/clickhouse/users.xml:/etc/clickhouse-server/users.d/tuning.xml:ro
+      - ./pipeline/clickhouse/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client --password \"$$CLICKHOUSE_PASSWORD\" --query \"SELECT 1\""]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "${CLICKHOUSE_CPUS:-2.0}"
+          memory: ${CLICKHOUSE_MEMORY:-4G}
+    depends_on:
+      data-init:
+        condition: service_completed_successfully
+      minio:
+        condition: service_healthy
+        required: false
+      minio-init:
+        condition: service_completed_successfully
+        required: false
+
+  metadata-db:
+    restart: unless-stopped
+    # 2.0.141: the PostgreSQL image of the lock (deploy/images.lock, postgres:16-alpine) with the findings of the vendor image removed (deploy/derived/postgres:
+    # gosu replaced, Alpine packages upgraded). Built from source like the MinIO image; the base is pinned by digest.
+    image: qubesight/metadata-db:16.16-qs1
+    build:
+      context: ./deploy/derived/postgres
+      dockerfile: Containerfile
+      args:
+        PG_IMAGE: docker.io/library/postgres@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+    container_name: ${COMPOSE_PROJECT_NAME:-qubesight}_metadata_db
+    logging: *default-logging
+    environment:
+      POSTGRES_USER: qubesight_admin
+      POSTGRES_PASSWORD_FILE: /run/secrets/metadata_db_password
+      POSTGRES_DB: qubesight_metadata
+    volumes:
+      - ${QUBESIGHT_VOL_PGDATA:-metadata_pgdata}:/var/lib/postgresql/data
+      - ./pipeline/postgres/init-roles.sh:/docker-entrypoint-initdb.d/01-init-roles.sh:ro
+      - ${QUBESIGHT_SECRETS_DIR:-./secrets}/metadata_db_password:/run/secrets/metadata_db_password:ro
+      - ${QUBESIGHT_SECRETS_DIR:-./secrets}/metadata_db_app_password:/run/secrets/metadata_db_app_password:ro
+    secrets:
+      - metadata_db_password
+      - metadata_db_app_password
+    networks:
+      - metadata_private
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U qubesight_admin -d qubesight_metadata"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+
+  vector:
+    restart: unless-stopped
+    image: timberio/vector:0.64.0-alpine
+    container_name: ${COMPOSE_PROJECT_NAME:-qubesight}_vector
+    logging: *default-logging
+    command: ["--config", "/etc/vector/vector.yaml", "--watch-config"]
+    stop_grace_period: 30s
+    environment:
+      # Vector 0.57 and later substitute ${VAR} in the configuration only when this is set; vector.yaml uses ${QS_KAFKA_*} and ${QS_VECTOR_BUFFER_BYTES}. It is an
+      # environment variable (not a command-line flag) so that `vector validate` run inside the container by the update service sees it too. Vector 0.38 ignores it.
+      - VECTOR_DANGEROUSLY_ALLOW_ENV_VAR_INTERPOLATION=true
+      # Kafka authentication: Vector's user (qs-ingest) can write only to raw-db-logs. install.sh /
+      # the setup wizard writes KAFKA_SASL_ENABLED=true after SASL is enabled on the broker; while empty, Vector connects without credentials (old installation).
+      - QS_KAFKA_SASL_ENABLED=${KAFKA_SASL_ENABLED:-false}
+      - QS_KAFKA_SASL_USERNAME=${KAFKA_SASL_ENABLED:+qs-ingest}
+      - QS_KAFKA_SASL_PASSWORD=${KAFKA_INGEST_PASSWORD:-}
+      - QS_KAFKA_SASL_MECHANISM=SCRAM-SHA-256
+      # Upper limit of the Kafka output disk buffer (bytes; it fills only while Kafka cannot be written to, minimum 256 MiB; vector.yaml redpanda_out.buffer).
+      - QS_VECTOR_BUFFER_BYTES=${VECTOR_BUFFER_BYTES:-2147483648}
+    volumes:
+      - ./pipeline/vector:/etc/vector:ro
+      # Disk buffer (events not yet written to Kafka): preserved even if the container is recreated.
+      - ${QUBESIGHT_VOL_VECTOR:-vector_data}:/var/lib/vector
+    ports:
+      - "${BIND_PUBLIC:-0.0.0.0}:${SYSLOG_PORT:-5140}:5140"
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "${VECTOR_CPUS:-0.5}"
+          memory: ${VECTOR_MEMORY:-512M}
+
+  # --- Core application: control-plane, worker, ui ---
+  # These three services are NOT tied to a SINGLE container name or host port: the in-app update (Settings -> Patch Management)
+  # starts the new version as a second copy NEXT TO the old one (docker compose --scale ... --no-recreate), moves traffic to the new copy
+  # through the gateway and stops the old copy only after it has drained. The only door open to the outside is `gateway`.
+  # Do not change the number of copies by hand; the update writes the *_IMAGE variables in .env itself.
+  control-plane:
+    restart: unless-stopped
+    image: ${CONTROL_PLANE_IMAGE:-qubesight/control-plane:${QUBESIGHT_VERSION:-latest}}
+    build:
+      context: ./cmd/control-plane
+      dockerfile: Dockerfile
+      args:
+        QUBESIGHT_VERSION: ${QUBESIGHT_VERSION:-dev}
+        # "official" = Enterprise code compiled in (-tags ee); the cloud image builds set it in their build .env, a source build leaves "source" (Community).
+        QUBESIGHT_BUILD: ${QUBESIGHT_BUILD:-source}
+    logging: *default-logging
+    # The Docker default of 10 s is not enough for open requests and background jobs (assurance.Shutdown) to finish while the old copy drains.
+    stop_grace_period: 40s
+    expose:
+      - "8080"
+    environment:
+      - LOG_LEVEL=info
+      - TZ=${TZ:-Europe/Istanbul}
+      # Production mode: ENVIRONMENT=production makes the session cookie Secure (HTTPS required), and rejects a weak admin
+      # password and start-up without PostgreSQL. After you set up an HTTPS terminator (nginx/Caddy/LB), set
+      # ENVIRONMENT=production in .env. If empty, it runs over plain HTTP (local/test).
+      - ENVIRONMENT=${ENVIRONMENT:-}
+      - CLICKHOUSE_ADDR=clickhouse:9000
+      - CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD:?run ./install.sh first, it creates .env and secrets/}
+      - KAFKA_BROKERS=redpanda:29092
+      # Kafka authentication (docs/KAFKA_AUTH.md): the control-plane does its queue/cluster polling with the worker's user (qs-worker, read-only).
+      # The user name is given only when KAFKA_SASL_ENABLED=true (if empty, no credentials: an old installation where SASL was not enabled).
+      - KAFKA_SASL_USERNAME=${KAFKA_SASL_ENABLED:+qs-worker}
+      - KAFKA_SASL_PASSWORD=${KAFKA_WORKER_PASSWORD:-}
+      - KAFKA_SASL_MECHANISM=SCRAM-SHA-256
+      # Filebeat page: the user of external Filebeat clients (writes only to filebeat-db-logs). Only the administrator sees the password, and only when explicitly requested.
+      - QS_FILEBEAT_KAFKA_USERNAME=${KAFKA_SASL_ENABLED:+qs-filebeat}
+      - QS_FILEBEAT_KAFKA_PASSWORD=${KAFKA_FILEBEAT_PASSWORD:-}
+      - WORKER_URL=http://worker:8088
+      # Active compose profiles (so that optional services, e.g. MinIO, are shown correctly on the status screen).
+      - QUBESIGHT_PROFILES=${COMPOSE_PROFILES:-}
+      # The assistant's memory limit, so the model fitness check can compare it with the model file (unknown: the check says so).
+      - QUBESIGHT_ASSISTANT_MEMORY=${ASSISTANT_MEMORY:-6G}
+      # The SNMP trap receiver is a separate process (it holds UDP 162); because the worker copies have no ports, they can run side by side.
+      - SNMP_WORKER_URL=http://snmp-trap:8088
+      # The address Guardium sends traps to: the LAN IP of the host (install.sh detects it). The container's own address is not reachable from Guardium; if empty or
+      # "localhost" the control-plane does not choose the address automatically and asks for the field on the Guardium -> Live Stream (SNMP) screen to be filled in.
+      - QUBESIGHT_PUBLIC_HOST=${QUBESIGHT_PUBLIC_HOST:-}
+      # Log ingest virtual IP (install.sh --vip): the default of the Guardium SNMP target, the address used when forming the cluster, the status probe.
+      - QUBESIGHT_INGEST_VIP=${QUBESIGHT_INGEST_VIP:-}
+      - QUBESIGHT_INGEST_VIP_PREFIX=${QUBESIGHT_INGEST_VIP_PREFIX:-}
+      # Port of the virtual IP probe: the port on which log ingest is published (used if there is no cluster definition).
+      - QUBESIGHT_INGEST_PORT=${SYSLOG_PORT:-5140}
+      # Log ingest source allow list (SEC-03): on a new installation install.sh writes the network the server is attached to; if the allow list setting has never been
+      # saved, the control-plane starts the list open ("enforce") with this/these network(s). Empty or "off": old behaviour (list disabled). Afterwards it is managed from the UI.
+      - QUBESIGHT_INGEST_ALLOWLIST=${QUBESIGHT_INGEST_ALLOWLIST:-}
+      # Hot/cold data (asked during installation; read only at first start, when the setting has never been saved; afterwards managed from the UI):
+      # the last QUBESIGHT_HOT_DAYS days in ClickHouse; every 10-minute block in an S3/MinIO bucket locked with Object Lock (COMPLIANCE) for QUBESIGHT_COLD_YEARS years.
+      # Mode: off | local (the minio service in this stack, endpoint minio:9000) | external (S3/MinIO on another server).
+      - QUBESIGHT_COLD_MODE=${QUBESIGHT_COLD_MODE:-}
+      - QUBESIGHT_HOT_DAYS=${QUBESIGHT_HOT_DAYS:-}
+      # Hot data limit (asked during installation: disk usage or days). It used not to be passed to the control-plane: even if "disk" was chosen at installation the first
+      # start saved "days" (2.0.107 fix). Read only while the setting has never been saved; the setting of an existing installation does not change.
+      - QUBESIGHT_HOT_MODE=${QUBESIGHT_HOT_MODE:-}
+      - QUBESIGHT_HOT_DISK_PERCENT=${QUBESIGHT_HOT_DISK_PERCENT:-}
+      - QUBESIGHT_COLD_YEARS=${QUBESIGHT_COLD_YEARS:-}
+      - QUBESIGHT_COLD_S3_ENDPOINT=${QUBESIGHT_COLD_S3_ENDPOINT:-}
+      - QUBESIGHT_COLD_S3_SECURE=${QUBESIGHT_COLD_S3_SECURE:-}
+      - QUBESIGHT_COLD_S3_BUCKET=${QUBESIGHT_COLD_S3_BUCKET:-}
+      - QUBESIGHT_COLD_S3_ACCESS_KEY=${QUBESIGHT_COLD_S3_ACCESS_KEY:-}
+      - QUBESIGHT_COLD_S3_SECRET_KEY=${QUBESIGHT_COLD_S3_SECRET_KEY:-}
+      # In the cloud (AWS Marketplace): region, access path (iam = the server's role, keyless) and lock mode (COMPLIANCE | GOVERNANCE).
+      - QUBESIGHT_COLD_S3_REGION=${QUBESIGHT_COLD_S3_REGION:-}
+      - QUBESIGHT_COLD_S3_AUTH=${QUBESIGHT_COLD_S3_AUTH:-}
+      - QUBESIGHT_COLD_LOCK_MODE=${QUBESIGHT_COLD_LOCK_MODE:-}
+      # Language of the installation (tr | en; the web wizard's language or install.sh --language): the UI language (including the login page) if the user has not chosen one,
+      # the notification language if the notification language setting has not been saved. If empty, the old default (Turkish).
+      - QUBESIGHT_DEFAULT_LANGUAGE=${QUBESIGHT_DEFAULT_LANGUAGE:-}
+      # AWS Marketplace entitlement check (License Manager): written only by a marketplace installation; if empty there is no check (offline licence file).
+      - QUBESIGHT_MARKETPLACE=${QUBESIGHT_MARKETPLACE:-}
+      - QUBESIGHT_AWS_PRODUCT_SKU=${QUBESIGHT_AWS_PRODUCT_SKU:-}
+      - QUBESIGHT_AWS_ENTITLEMENT=${QUBESIGHT_AWS_ENTITLEMENT:-}
+      - QUBESIGHT_AWS_REGION=${QUBESIGHT_AWS_REGION:-}
+      - QUBESIGHT_AWS_INSTANCE_ID=${QUBESIGHT_AWS_INSTANCE_ID:-}
+      # Backup method asked during installation and the lock period of the settings backup (days): the default while the backup setting has never been saved; once saved,
+      # the setting in PostgreSQL applies (the backup returns it).
+      - QUBESIGHT_BACKUP_METHOD=${QUBESIGHT_BACKUP_METHOD:-}
+      - QUBESIGHT_BACKUP_LOCK_DAYS=${QUBESIGHT_BACKUP_LOCK_DAYS:-}
+      # Expected event rate asked during installation: Settings -> Benchmark shows it as the target (it can be changed there). Empty = undefined.
+      - EXPECTED_TPS=${EXPECTED_TPS:-}
+      - EXPECTED_INGEST_PATH=${EXPECTED_INGEST_PATH:-}
+      - EXPECTED_SQL_PROFILE=${EXPECTED_SQL_PROFILE:-}
+      # The components' current resource limits (the same .env keys): Settings -> Benchmark shows in the "current environment" table what to increase for the target. For information only.
+      - LIMIT_WORKER_CPUS=${WORKER_CPUS:-1.0}
+      - LIMIT_WORKER_MEMORY=${WORKER_MEMORY:-1G}
+      - LIMIT_CLICKHOUSE_CPUS=${CLICKHOUSE_CPUS:-2.0}
+      - LIMIT_CLICKHOUSE_MEMORY=${CLICKHOUSE_MEMORY:-4G}
+      - LIMIT_VECTOR_CPUS=${VECTOR_CPUS:-0.5}
+      - LIMIT_VECTOR_MEMORY=${VECTOR_MEMORY:-512M}
+      - LIMIT_REDPANDA_CPUS=${REDPANDA_SMP:-1}
+      - LIMIT_REDPANDA_MEMORY=${REDPANDA_MEMORY:-1G}
+      # Settings -> GUI Certificate: the control-plane forwards certificate requests to the front gateway's admin endpoint (internal network, its own token; the key
+      # and certificate are stored only in the front gateway). If the token is empty the UI says "cannot be managed".
+      - GATEWAY_TLS_URL=${GATEWAY_TLS_URL:-http://gateway:9091}
+      - GATEWAY_TLS_TOKEN=${GATEWAY_TLS_TOKEN:-}
+      # Update service for Patch Management (profile: updater). If empty the UI says "not installed".
+      - UPDATER_URL=${UPDATER_URL:-}
+      # control-plane -> update service token (separate from INTERNAL_API_TOKEN; the worker and the front gateway do not know it).
+      - UPDATER_API_TOKEN=${UPDATER_API_TOKEN:?run ./install.sh first, it creates .env and secrets/}
+      - VECTOR_CONFIG_PATH=/etc/qubesight/vector/vector.yaml
+      - POSTGRES_HOST=metadata-db
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=qubesight_metadata
+      - POSTGRES_USER=qubesight_admin
+      - POSTGRES_PASSWORD_FILE=/run/secrets/metadata_db_password
+      - POSTGRES_RUNTIME_USER=qubesight_app
+      - POSTGRES_RUNTIME_PASSWORD_FILE=/run/secrets/metadata_db_app_password
+      # control-plane <-> worker shared service token; if empty, the worker endpoints return 401 and the worker does not start.
+      - INTERNAL_API_TOKEN=${INTERNAL_API_TOKEN:?run ./install.sh first, it creates .env and secrets/}
+      # The key that encrypts the integration passwords (Guardium CLI, Event Hub, scan accounts). If it is lost, the saved
+      # passwords cannot be decrypted: back up the .env file.
+      - GUARDIUM_SECRET_KEY=${GUARDIUM_SECRET_KEY:?run ./install.sh first, it creates .env and secrets/}
+      # The root keys travel in the backup's password-sealed key escrow; disaster recovery writes them to .env and from here they pass to the control-plane
+      # (if undefined, empty: MFA is derived from GUARDIUM_SECRET_KEY, the old backup encryption is not used).
+      - QUBESIGHT_MFA_KEY=${QUBESIGHT_MFA_KEY:-}
+      - BACKUP_ENCRYPTION_KEY=${BACKUP_ENCRYPTION_KEY:-}
+      # Migration from an old installation only: Guardium certificate trust is in PostgreSQL (Guardium settings -> Certificate verification). This value
+      # is read once only if that setting has never been saved; a new installation does not write it.
+      - GUARDIUM_TLS_INSECURE_SKIP_VERIFY=${GUARDIUM_TLS_INSECURE_SKIP_VERIFY:-}
+      # First administrator: the installation script writes the plain password (BOOTSTRAP_ADMIN_PASSWORD), the setup wizard writes only the bcrypt hash
+      # (BOOTSTRAP_ADMIN_PASSWORD_HASH_B64); if the hash is given it is used. If both are empty the control-plane generates a random password
+      # and writes it to SECRETS_DIR/admin_password (docker compose exec control-plane cat /var/lib/qubesight/secrets/admin_password).
+      - BOOTSTRAP_ADMIN_USER=${BOOTSTRAP_ADMIN_USER:-admin}
+      - BOOTSTRAP_ADMIN_PASSWORD=${BOOTSTRAP_ADMIN_PASSWORD:-}
+      - BOOTSTRAP_ADMIN_PASSWORD_HASH_B64=${BOOTSTRAP_ADMIN_PASSWORD_HASH_B64:-}
+      # Marketplace first start: the installation administrator is forced to change the password at first login (at first installation, before the request is accepted).
+      - BOOTSTRAP_ADMIN_MUST_CHANGE=${BOOTSTRAP_ADMIN_MUST_CHANGE:-}
+      - BOOTSTRAP_ADMIN_CREDENTIALS_IN=${BOOTSTRAP_ADMIN_CREDENTIALS_IN:-}
+      # At first installation (empty user table) the account manager (access manager) account is also created: its password is generated randomly and written to
+      # SECRETS_DIR/accessmgr_password (docker compose exec control-plane cat /var/lib/qubesight/secrets/accessmgr_password)
+      # and must be changed at first login. To disable it set BOOTSTRAP_ACCESS_MANAGER_USER=none.
+      - BOOTSTRAP_ACCESS_MANAGER_USER=${BOOTSTRAP_ACCESS_MANAGER_USER:-accessmgr}
+      - SECRETS_DIR=/var/lib/qubesight/secrets
+      - BACKUP_DIR=/var/lib/qubesight/backups
+      - RESTORE_MYSQL_ADDR=restore-mysql:3306
+      # Components deliberately not installed show as "idle" on the topology board, not red.
+      - TOPOLOGY_OPTIONAL_NODES=${TOPOLOGY_OPTIONAL_NODES:-minio-s3}
+    volumes:
+      - ${QUBESIGHT_DATA_DIR:-.}/archive_drop:/var/lib/qubesight/archive-drop
+      - ./pipeline/vector:/etc/qubesight/vector
+      - ${QUBESIGHT_VOL_BACKUPS:-qubesight_backups}:/var/lib/qubesight/backups
+      - qubesight_cp_secrets:/var/lib/qubesight/secrets
+      # The question-answer assistant's model and key (shared with the assistant service; the model is downloaded from the screen).
+      - ${QUBESIGHT_VOL_MODELS:-qubesight_models}:/var/lib/qubesight/models
+      - ${QUBESIGHT_SECRETS_DIR:-./secrets}/metadata_db_password:/run/secrets/metadata_db_password:ro
+      - ${QUBESIGHT_SECRETS_DIR:-./secrets}/metadata_db_app_password:/run/secrets/metadata_db_app_password:ro
+    secrets:
+      - metadata_db_password
+      - metadata_db_app_password
+    networks:
+      - default
+      - metadata_private
+      - ops_private
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+      metadata-db:
+        condition: service_healthy
+      # Local cold store (profile minio): the control-plane creates the locked bucket at first start. If the profile is off this dependency is ignored.
+      minio:
+        condition: service_healthy
+        required: false
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "${CONTROL_PLANE_CPUS:-1.0}"
+          memory: ${CONTROL_PLANE_MEMORY:-1536M}
+
+  # Processing worker: Kafka/Event Hub/Kinesis ingest, restore, health check. It has no host port (the control-plane reaches it by service
+  # name), so during an update the old and new copy run side by side in the same Kafka consumer group:
+  # while the old copy drains gracefully (at most ~75 s) the new copy takes over the partitions; delivery is "at least once" + deterministic identity.
+  worker:
+    restart: unless-stopped
+    image: ${WORKER_IMAGE:-qubesight/worker:${QUBESIGHT_VERSION:-latest}}
+    build:
+      context: ./cmd/control-plane
+      dockerfile: ../worker/Dockerfile
+      args:
+        QUBESIGHT_VERSION: ${QUBESIGHT_VERSION:-dev}
+        # "official" = Enterprise code compiled in (-tags ee); the cloud image builds set it in their build .env, a source build leaves "source" (Community).
+        QUBESIGHT_BUILD: ${QUBESIGHT_BUILD:-source}
+    logging: *default-logging
+    # Worker shutdown: ingest drains in ~20 s, cloud consumers in ~45 s, HTTP in ~10 s (Docker's 10 s SIGKILL would leave it half done).
+    stop_grace_period: 100s
+    expose:
+      - "8088"
+    environment:
+      - LOG_LEVEL=info
+      - TZ=${TZ:-Europe/Istanbul}
+      - WORKER_ROLE=processing
+      # On an AWS Marketplace installation the saved marketplace entitlement (License Manager) is trusted; the control-plane does the check.
+      - QUBESIGHT_MARKETPLACE=${QUBESIGHT_MARKETPLACE:-}
+      - CLICKHOUSE_ADDR=clickhouse:9000
+      - CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD:?run ./install.sh first, it creates .env and secrets/}
+      - KAFKA_BROKERS=redpanda:29092
+      # Kafka authentication: qs-worker reads raw-db-logs / filebeat-db-logs and joins the qubesight-* consumer groups (docs/KAFKA_AUTH.md).
+      - KAFKA_SASL_USERNAME=${KAFKA_SASL_ENABLED:+qs-worker}
+      - KAFKA_SASL_PASSWORD=${KAFKA_WORKER_PASSWORD:-}
+      - KAFKA_SASL_MECHANISM=SCRAM-SHA-256
+      - VECTOR_SYSLOG_ADDR=vector:5140
+      - CONTROL_PLANE_URL=http://control-plane:8080
+      - INTERNAL_API_TOKEN=${INTERNAL_API_TOKEN:?run ./install.sh first, it creates .env and secrets/}
+      - GUARDIUM_SECRET_KEY=${GUARDIUM_SECRET_KEY:?run ./install.sh first, it creates .env and secrets/}
+      - PORT=8088
+      # Ingest settings (optional): at a low event rate the flush interval is the worst-case delay; for large SQL, memory is protected by the byte limit (see docs/PERFORMANCE.md).
+      - INGEST_FLUSH_INTERVAL=${INGEST_FLUSH_INTERVAL:-30s}
+      - INGEST_BATCH_MAX_BYTES=${INGEST_BATCH_MAX_BYTES:-33554432}
+      # ClickHouse connection compression: lz4 for a ClickHouse on the same host (the code's default is ZSTD, meant for slow/remote networks, and with heavy SQL it eats ~18% of the worker's CPU; docs/PERFORMANCE.md). For a remote ClickHouse write zstd.
+      - CLICKHOUSE_COMPRESSION=${CLICKHOUSE_COMPRESSION:-lz4}
+      # Metadata PostgreSQL for persistent scheduling/restore jobs: the working role with DML privileges only (no admin password).
+      - POSTGRES_HOST=metadata-db
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=qubesight_metadata
+      - POSTGRES_RUNTIME_USER=qubesight_app
+      - POSTGRES_RUNTIME_PASSWORD_FILE=/run/secrets/metadata_db_app_password
+      # Guardium archive restore (profile: restore). The data directory is shared with MySQL (IMPORT TABLESPACE).
+      - RESTORE_MYSQL_DSN=root:${RESTORE_MYSQL_ROOT_PASSWORD:?run ./install.sh first, it creates .env and secrets/}@tcp(restore-mysql:3306)/?charset=utf8mb4&parseTime=true&sql_mode=%27%27
+      - RESTORE_MYSQL_DATADIR=/var/lib/guardium-restore-mysql
+      - RESTORE_WORKDIR=/tmp/guardium-restore
+      # Server resources (2.0.139, docs/ALARMS_CLUSTER_SILENCE_AND_HOST.md C1/AM8): the server's /proc and the data (ClickHouse) and backup directories
+      # are mounted READ-ONLY below; the worker measures memory/CPU/disk once a minute (System and Cluster -> Status, disk/memory/CPU alarms,
+      # the fill forecast on the Retention screen). Without the mount (old compose) memory/CPU are seen from the container and their alarms are not evaluated; disk
+      # is read from ClickHouse. In an environment where /proc cannot be mounted, QUBESIGHT_HOST_PROC_SOURCE in .env can be pointed to an empty directory (measurement falls back to the container).
+      - QUBESIGHT_HOST_PROC=/hostfs/proc
+      - QUBESIGHT_HOST_PATHS=data,backup
+    volumes:
+      - ${QUBESIGHT_VOL_RESTORE_MYSQL:-restore_mysql_data}:/var/lib/guardium-restore-mysql
+      - ${QUBESIGHT_VOL_RESTORE_SCRATCH:-restore_scratch}:/tmp/guardium-restore
+      - ${QUBESIGHT_SECRETS_DIR:-./secrets}/metadata_db_app_password:/run/secrets/metadata_db_app_password:ro
+      - ${QUBESIGHT_HOST_PROC_SOURCE:-/proc}:/hostfs/proc:ro
+      - ${QUBESIGHT_DATA_DIR:-.}/clickhouse_data:/hostfs/data:ro
+      - ${QUBESIGHT_VOL_BACKUPS:-qubesight_backups}:/hostfs/backup:ro
+    secrets:
+      - metadata_db_app_password
+    networks:
+      - default
+      - metadata_private
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+      control-plane:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8088/readyz"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "${WORKER_CPUS:-1.0}"
+          memory: ${WORKER_MEMORY:-1G}
+
+  # Guardium SNMP trap receiver: the SAME image as the worker, a separate role. It holds UDP 162 alone; this way the processing worker stays
+  # portless and can be started as a second copy side by side. This service is renewed in place on update (a trap gap of a few seconds;
+  # since traps are UDP the sender does not retry - this is the only known and documented gap).
+  snmp-trap:
+    restart: unless-stopped
+    image: ${SNMP_TRAP_IMAGE:-${WORKER_IMAGE:-qubesight/worker:${QUBESIGHT_VERSION:-latest}}}
+    logging: *default-logging
+    stop_grace_period: 30s
+    ports:
+      # Guardium SNMP trap receiver (UDP)
+      - "${BIND_PUBLIC:-0.0.0.0}:${SNMP_TRAP_PORT:-162}:162/udp"
+    expose:
+      - "8088"
+    environment:
+      - LOG_LEVEL=info
+      - TZ=${TZ:-Europe/Istanbul}
+      - WORKER_ROLE=snmp
+      - SNMP_TRAP_ADDR=0.0.0.0:162
+      - CLICKHOUSE_ADDR=clickhouse:9000
+      - CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD:?run ./install.sh first, it creates .env and secrets/}
+      - KAFKA_BROKERS=redpanda:29092
+      - KAFKA_SASL_USERNAME=${KAFKA_SASL_ENABLED:+qs-worker}
+      - KAFKA_SASL_PASSWORD=${KAFKA_WORKER_PASSWORD:-}
+      - KAFKA_SASL_MECHANISM=SCRAM-SHA-256
+      - VECTOR_SYSLOG_ADDR=vector:5140
+      - CONTROL_PLANE_URL=http://control-plane:8080
+      - INTERNAL_API_TOKEN=${INTERNAL_API_TOKEN:?run ./install.sh first, it creates .env and secrets/}
+      - GUARDIUM_SECRET_KEY=${GUARDIUM_SECRET_KEY:?run ./install.sh first, it creates .env and secrets/}
+      - PORT=8088
+      - POSTGRES_HOST=metadata-db
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=qubesight_metadata
+      - POSTGRES_RUNTIME_USER=qubesight_app
+      - POSTGRES_RUNTIME_PASSWORD_FILE=/run/secrets/metadata_db_app_password
+    volumes:
+      - ${QUBESIGHT_SECRETS_DIR:-./secrets}/metadata_db_app_password:/run/secrets/metadata_db_app_password:ro
+    secrets:
+      - metadata_db_app_password
+    networks:
+      - default
+      - metadata_private
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+      control-plane:
+        condition: service_healthy
+      vector:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8088/readyz"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+
+  ui:
+    restart: unless-stopped
+    image: ${UI_IMAGE:-qubesight/ui:${QUBESIGHT_VERSION:-latest}}
+    build:
+      context: ./ui
+      dockerfile: Dockerfile
+      args:
+        QUBESIGHT_VERSION: ${QUBESIGHT_VERSION:-dev}
+    logging: *default-logging
+    stop_grace_period: 20s
+    expose:
+      - "3000"
+    environment:
+      - NODE_ENV=production
+      - HOSTNAME=0.0.0.0
+      - PORT=3000
+    depends_on:
+      control-plane:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:3000/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+
+  # --- Front gateway: the SINGLE entry open to users ---
+  # The UI (:UI_PORT) and API (:API_PORT) are published from this service. /api/v1/* goes to the control-plane, the rest to the UI. During an update it
+  # moves traffic from the old copy to the new copy without dropping requests, and shows a maintenance page that refreshes itself while both are unreachable.
+  # It is small and rarely changes; updating it itself involves a connection outage of a few seconds (it does not include the UI/API update).
+  gateway:
+    restart: unless-stopped
+    image: ${GATEWAY_IMAGE:-qubesight/gateway:${QUBESIGHT_VERSION:-latest}}
+    build:
+      context: ./cmd/control-plane
+      dockerfile: ../gateway/Dockerfile
+      args:
+        QUBESIGHT_VERSION: ${QUBESIGHT_VERSION:-dev}
+    container_name: ${COMPOSE_PROJECT_NAME:-qubesight}_gateway
+    logging: *default-logging
+    stop_grace_period: 15s
+    ports:
+      - "${BIND_PUBLIC:-0.0.0.0}:${UI_PORT:-3000}:8080"
+      - "${BIND_ADMIN:-127.0.0.1}:${API_PORT:-8085}:8081"
+    environment:
+      - GATEWAY_UI_URL=http://ui:3000
+      - GATEWAY_API_URL=http://control-plane:8080
+      - GATEWAY_STATE_FILE=/state/upstreams.json
+      - UPDATER_URL=${UPDATER_URL:-}
+      # Token of the admin endpoint (:9091): only the update service and this service know it. This internet-facing process does not carry
+      # INTERNAL_API_TOKEN, which opens other services.
+      - GATEWAY_ADMIN_TOKEN=${GATEWAY_ADMIN_TOKEN:?run ./install.sh first, it creates .env and secrets/}
+      # Optional: if there is a TLS terminator/load balancer in front of you, its address (comma-separated addresses/CIDRs). Only the
+      # X-Forwarded-For/-Proto headers coming from it are trusted; if empty, client headers are dropped and the real connection address is recorded.
+      - GATEWAY_TRUSTED_PROXIES=${GATEWAY_TRUSTED_PROXIES:-}
+      - GATEWAY_MAX_CONNS=${GATEWAY_MAX_CONNS:-}
+      - GATEWAY_BODY_IDLE_SECONDS=${GATEWAY_BODY_IDLE_SECONDS:-}
+      # HTTPS: the two ports open to users are served with TLS (1.2+); plain HTTP arriving on the same port is redirected to https (except the health endpoint and
+      # GATEWAY_TRUSTED_PROXIES). The certificate is changed under Settings -> GUI Certificate (no restart needed). GATEWAY_TLS=off should be used only
+      # if you have your own TLS terminator in front.
+      - GATEWAY_TLS=${GATEWAY_TLS:-on}
+      # Names/IPs covered by the self-signed certificate (comma-separated; localhost, 127.0.0.1 and ::1 are always added).
+      - GATEWAY_TLS_HOSTS=${GATEWAY_TLS_HOSTS:-}
+      # Token of the certificate admin endpoint: only the control-plane and this service know it (separate from GATEWAY_ADMIN_TOKEN).
+      - GATEWAY_TLS_TOKEN=${GATEWAY_TLS_TOKEN:-}
+    volumes:
+      - qubesight_updater:/state:ro
+      # Certificate store (the private key lives only here) and the initial certificate left by the installation (read-only; imported if the store is empty).
+      - qubesight_gateway_tls:/tls
+      - ${QUBESIGHT_SECRETS_DIR:-./secrets}/tls:/seed:ro
+    networks:
+      - default
+      - ops_private
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/qubesight-gateway", "-healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 3s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
+
+  # --- Update service (profile: updater; enabled by default) ---
+  # Verifies signed patch packages and applies them to the stack. It is the ONLY component with access to the Docker socket (equivalent to root): it listens only on
+  # the internal `ops_private` network, authenticates the caller with UPDATER_API_TOKEN and accepts no free-form command. If you do not want it, turn it off with
+  # ./install.sh --no-updater (Patch Management in the UI says "not installed"; updates are done by hand).
+  # The Compose project is bound to the SAME absolute path on the host (docker compose passes paths to the host daemon as they are).
+  updater:
+    profiles: ["updater"]
+    restart: unless-stopped
+    image: ${UPDATER_IMAGE:-qubesight/updater:${QUBESIGHT_VERSION:-latest}}
+    build:
+      context: ./cmd/control-plane
+      dockerfile: ../updater/Dockerfile
+      args:
+        QUBESIGHT_VERSION: ${QUBESIGHT_VERSION:-dev}
+    container_name: ${COMPOSE_PROJECT_NAME:-qubesight}_updater
+    logging: *default-logging
+    stop_grace_period: 60s
+    # SELinux (RHEL, Rocky, Oracle Linux with enforcing; found on a real Rocky 9.9 + Podman 5.8 host, 2.0.141 AWS single-door test): a confined container (container_t) may not
+    # connect to the engine's socket, so the update service could not reach the engine at all ("permission denied" on /var/run/docker.sock): every patch and every
+    # Update infrastructure run was refused at the preflight. Only this service has the socket (it is equivalent to root by design, see above), so only it runs unconfined.
+    security_opt:
+      - label=disable
+    working_dir: ${QUBESIGHT_HOST_DIR:?run ./install.sh first, it creates .env and secrets/}
+    environment:
+      - TZ=${TZ:-Europe/Istanbul}
+      - UPDATER_API_TOKEN=${UPDATER_API_TOKEN:?run ./install.sh first, it creates .env and secrets/}
+      - GATEWAY_ADMIN_TOKEN=${GATEWAY_ADMIN_TOKEN:?run ./install.sh first, it creates .env and secrets/}
+      - COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME:-qubesight}
+      - QUBESIGHT_STACK_DIR=${QUBESIGHT_HOST_DIR}
+      - UPDATER_STATE_DIR=/var/lib/qubesight-updater
+      - UPDATER_LISTEN=:9090
+      - GATEWAY_ADMIN_URL=http://gateway:9091
+      - UPDATER_MAX_UPLOAD_BYTES=${PATCH_MAX_UPLOAD_BYTES:-8589934592}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${QUBESIGHT_HOST_DIR}:${QUBESIGHT_HOST_DIR}
+      - ${QUBESIGHT_SECRETS_DIR:?run ./install.sh first, it creates .env and secrets/}:${QUBESIGHT_SECRETS_DIR}:ro
+      - qubesight_updater:/var/lib/qubesight-updater
+    networks:
+      - ops_private
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9090/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+
+  # --- Optional: profile "restore" (Guardium archive restore) ---
+  # Question-answer assistant (optional, COMPOSE_PROFILES=...,assistant): the local language model
+  # turns a question such as "when did ahmet run DROP DATABASE?" into a query plan; the control-plane builds the SQL and the answer, the model does not see the data. It runs the llama.cpp server
+  # in the control-plane image. The product ships NO model: the customer supplies a GGUF file (uploaded on the Threat Analysis -> Analysis engine screen, or
+  # dropped into the models volume's incoming/ folder, or put there by the installer as model.gguf); the service waits until it arrives and restarts the
+  # server by itself when the model changes (.model-generation). The key is generated by the control-plane (models volume + PostgreSQL).
+  # Memory: the model is loaded only while in use (~4 GB). If no question arrives for ASSISTANT_IDLE_SECONDS (default 900) llama-server goes to sleep
+  # and drops the model from memory (~15 MB remains); the next question reloads the model (lab: ~10-15 s). The health check does not wake it.
+  # --cache-ram 1024: upper limit of the prompt cache (default 8 GB; because of it a long-running process used to grow to 5+ GB).
+  # Context size (-c): 4096 unless the administrator chose another value in Settings -> Assistant (4096, 8192, 16384 or 32768; the control plane writes it to the models volume,
+  # the start script reads it and restarts the server, no compose change). A larger context needs more memory: raise ASSISTANT_MEMORY (.env) and re-create the assistant service.
+  # If other nodes in the cluster will use this server, set ASSISTANT_BIND to this server's LAN address and enter the address on the screen.
+  assistant:
+    profiles: ["assistant"]
+    restart: unless-stopped
+    image: ${CONTROL_PLANE_IMAGE:-qubesight/control-plane:${QUBESIGHT_VERSION:-latest}}
+    logging: *default-logging
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        d=/var/lib/qubesight/models; m=$$d/model.gguf; k=$$d/.assistant-key; st=$$d/.assistant-node; g=$$d/.model-generation; cf=$$d/.assistant-context; old=$$d/gemma-3-4b-it-Q4_K_M.gguf
+        sdf=$$d/.assistant-stepdown; df=$$d/.assistant-deaths
+        mem=$$(awk '/^MemTotal:/{print $$2}' /proc/meminfo); cpu=$$(nproc)
+        # The memory limit of THIS container in bytes (cgroup v2, then v1; 0 = unlimited or unreadable), reported in the state line so the control plane checks the model and the
+        # context against the limit the container really has, not against a number it was told separately.
+        lim=0; for f in /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory/memory.limit_in_bytes; do v=$$(cat "$$f" 2>/dev/null); case "$$v" in ''|*[!0-9]*) ;; *) lim=$$v; break ;; esac; done
+        [ "$$lim" -lt $$((mem * 1024)) ] 2>/dev/null || lim=0
+        nap() { sleep "$${1:-3}" & wait $$!; }
+        # Context size of the server (llama-server -c): the control plane writes the administrator's choice (Settings -> Assistant) into .assistant-context. Only the values of this
+        # list are ever passed on; a missing file, an empty one or anything else gives 4096 (the value of 2.0.140), so nothing a person or a program puts in the file reaches the command line.
+        ctxval() { v=$$(head -c 16 "$$cf" 2>/dev/null | tr -d ' \r\n\t'); case "$$v" in 4096|8192|16384|32768) echo "$$v" ;; *) echo 4096 ;; esac; }
+        # Wrapper 4: the script learns from deaths at ANY time. Every exit of llama-server that this script did not ask for is written to .assistant-deaths ("epoch ctx exit-status
+        # memlimit generation"; the last 20 lines). RULE: when llama-server was killed (exit status 137 = SIGKILL, in practice the kernel's out-of-memory killer at the container's memory
+        # limit) 2 times at the SAME context size, with the same memory limit and the same model generation, within 30 minutes, the NEXT start uses the next smaller size (32768 -> 16384 ->
+        # 8192 -> 4096) and writes .assistant-stepdown ("asked applied memlimit generation epoch"). The step-down stays while the asked context (.assistant-context), the memory limit and the
+        # model generation stay the same: a change of any of them deletes the file and the asked value is tried again. At 4096 nothing is stepped: the container exits and the container
+        # runtime restarts it with its own backoff, as before. The decision is taken at a start, never inside a loop, and every step needs 2 new deaths, so it cannot run faster than the restart backoff.
+        # The state line then carries reason=oom and stepat=<epoch>; the control plane reads both (it audits the step-down and shows why the node runs a smaller context).
+        validctx() { case "$$1" in 4096|8192|16384|32768) return 0 ;; esac; return 1; }
+        stepdown() { case "$$1" in 32768) echo 16384 ;; 16384) echo 8192 ;; *) echo 4096 ;; esac; }
+        pickctx() { # asked memlimit generation -> c, reason, sat
+          c=$$1; reason=; sat=
+          if [ -s "$$sdf" ]; then
+            read sw sc sl sg ss < "$$sdf" 2>/dev/null
+            if [ "$$sw" = "$$1" ] && [ "$$sl" = "$$2" ] && [ "$$sg" = "$$3" ] && validctx "$$sc"; then c=$$sc; reason=oom; sat=$$ss; else rm -f "$$sdf"; fi
+          fi
+          now=$$(date +%s)
+          while [ "$$c" != 4096 ]; do
+            n=$$(awk -v now="$$now" -v c="$$c" -v lim="$$2" -v gv="$$3" '$$2 == c && $$3 == 137 && $$4 == lim && $$5 == gv && $$1 >= now - 1800 { n++ } END { print n + 0 }' "$$df" 2>/dev/null)
+            [ "$${n:-0}" -ge 2 ] 2>/dev/null || break
+            nc=$$(stepdown "$$c")
+            echo "[assistant] llama-server was killed $$n times at context $$c within 30 minutes (most likely out of memory at the limit of $$2 bytes): going on with $$nc"
+            c=$$nc; reason=oom; sat=$$now; echo "$$1 $$c $$2 $$3 $$now" > "$$sdf"
+          done
+        }
+        # 2.0.140 -> 2.0.141: the model is no longer shipped. An upgraded install keeps its file: model.gguf becomes a hard link to the old pinned file (the old name
+        # stays, so a rollback still finds it). Only while .model-generation does not exist (it appears with the first adoption, activation or deletion, so a deleted
+        # model never comes back); ln fails if model.gguf already exists, so this is idempotent and race-safe (the control plane does the same at its start).
+        adopt() { if [ ! -e "$$m" ] && [ ! -e "$$g" ] && [ -s "$$old" ] && ln "$$old" "$$m" 2>/dev/null; then echo "[assistant] previous model file adopted as model.gguf"; [ -e "$$g" ] || echo "adopted-$$(date +%s)" > "$$g"; fi; return 0; }
+        # Every state line ends with wrapper=4: the control plane reads it to tell this script from older ones: 1 = 2.0.140 and older (no model.gguf handling: model changes are refused),
+        # 2 = model.gguf and .model-generation (4096 context only), 3 = context size from .assistant-context, ctx and memlimit in the state line, 4 = this one (also the death record and the step-down above). A patch does not change this
+        # file; ./install.sh --update-assistant or Re-render node files does. A service that is not updated keeps working at 4096.
+        trap 'kill $$pid 2>/dev/null; exit 0' TERM INT
+        # The control plane has no Docker socket: when .model-generation changes (a model was uploaded, activated, copied or deleted), model.gguf disappears or the context
+        # size in .assistant-context changes, the server is stopped here and started again, so nobody restarts the container by hand.
+        # If a server started with a context other than 4096 dies within ASSISTANT_CTX_FAST_SECONDS (default 180) of its start (the memory for the larger context did not fit the limit and
+        # the kernel stopped the process), the script goes on with 4096 instead of leaving the container to restart in a loop; the state line then says ctx=4096 ctxwant=<asked value>.
+        # A new value in the file, or a re-created container (for instance with a higher memory limit), tries the asked context again.
+        bad=
+        while :; do
+          w=
+          until adopt; [ -s "$$m" ] && [ -s "$$k" ]; do
+            [ -n "$$w" ] || echo "[assistant] model ve anahtar bekleniyor: $$m";
+            w=1; echo "state=waiting_model mem_kb=$$mem cpus=$$cpu memlimit=$$lim wrapper=4" > "$$st"; nap 5
+          done
+          gv=$$(cat "$$g" 2>/dev/null)
+          gvk=$$(printf %s "$$gv" | tr -c 'A-Za-z0-9._-' '_')
+          want=$$(ctxval); [ "$$want" = "$$bad" ] || bad=
+          pickctx "$$want" "$$lim" "$$gvk"
+          if [ -n "$$bad" ]; then c=4096; reason=start; sat=; fi
+          ex=; [ -z "$$reason" ] || ex=" reason=$$reason"; [ -z "$$sat" ] || ex="$$ex stepat=$$sat"
+          echo "state=running mem_kb=$$mem cpus=$$cpu ctx=$$c ctxwant=$$want memlimit=$$lim$$ex wrapper=4" > "$$st"
+          t0=$$(date +%s)
+          nice -n 10 /app/embed/llama-server -m "$$m" --api-key-file "$$k" --host 0.0.0.0 --port 8080 --jinja -c "$$c" -np 1 \
+            -t "$${ASSISTANT_THREADS:-4}" --no-webui --sleep-idle-seconds "$${ASSISTANT_IDLE_SECONDS:-900}" --cache-ram 1024 &
+          pid=$$!
+          while kill -0 "$$pid" 2>/dev/null; do
+            nap "$${ASSISTANT_POLL_SECONDS:-3}"
+            if [ ! -s "$$m" ] || [ "$$(cat "$$g" 2>/dev/null)" != "$$gv" ] || [ "$$(ctxval)" != "$$want" ]; then
+              echo "[assistant] model or context size changed, or model removed: restarting the server"
+              kill "$$pid" 2>/dev/null; wait "$$pid" 2>/dev/null; pid=; break
+            fi
+          done
+          if [ -n "$$pid" ]; then
+            wait "$$pid"; rc=$$?; now=$$(date +%s); up=$$(( now - t0 ))
+            echo "$$now $$c $$rc $$lim $$gvk" >> "$$df"; tail -n 20 "$$df" > "$$df.t" 2>/dev/null && mv -f "$$df.t" "$$df" 2>/dev/null
+            if [ "$$c" != 4096 ] && [ "$$up" -lt "$${ASSISTANT_CTX_FAST_SECONDS:-180}" ]; then
+              echo "[assistant] llama-server exited ($$rc) $$up s after its start with context $$c (most likely the memory limit is too small for it): going on with 4096"
+              bad=$$want; continue
+            fi
+            echo "[assistant] llama-server exited ($$rc)"; exit "$$rc"
+          fi
+        done
+    environment:
+      - ASSISTANT_THREADS=${ASSISTANT_THREADS:-4}
+      - ASSISTANT_IDLE_SECONDS=${ASSISTANT_IDLE_SECONDS:-900}
+    volumes:
+      - ${QUBESIGHT_VOL_MODELS:-qubesight_models}:/var/lib/qubesight/models
+    ports:
+      - "${ASSISTANT_BIND:-127.0.0.1}:${ASSISTANT_PORT:-18090}:8080"
+    healthcheck:
+      # no model yet (state=waiting_model, normal on a clean 2.0.141 install: the model is not bundled): the wrapper is up and waiting, nothing to probe, so the container is healthy; once state=running the server must answer
+      test: ["CMD-SHELL", "grep -q '^state=running' /var/lib/qubesight/models/.assistant-node || exit 0; curl -sf http://localhost:8080/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
+    deploy:
+      resources:
+        limits:
+          cpus: "${ASSISTANT_CPUS:-4.0}"
+          memory: ${ASSISTANT_MEMORY:-6G}
+
+  restore-mysql:
+    profiles: ["restore"]
+    restart: unless-stopped
+    # 2.0.141: the MySQL image of the lock (deploy/images.lock, mysql:8.4) without MySQL Shell and with a current gosu (deploy/derived/mysql); base pinned by digest.
+    image: qubesight/restore-db:8.4.13-qs1
+    build:
+      context: ./deploy/derived/mysql
+      dockerfile: Containerfile
+      args:
+        MYSQL_IMAGE: docker.io/library/mysql@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac
+    container_name: ${COMPOSE_PROJECT_NAME:-qubesight}_restore_mysql
+    logging: *default-logging
+    command: --mysql-native-password=ON
+    environment:
+      MYSQL_ROOT_PASSWORD: "${RESTORE_MYSQL_ROOT_PASSWORD:?run ./install.sh first, it creates .env and secrets/}"
+    volumes:
+      - ${QUBESIGHT_VOL_RESTORE_MYSQL:-restore_mysql_data}:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: ${RESTORE_MYSQL_MEMORY:-2G}
+
+# Data disk (install.sh --data-dir / web wizard; .env: QUBESIGHT_DATA_DIR): bind paths take the form ${QUBESIGHT_DATA_DIR:-.}/...; the growing
+# volumes are given as ${QUBESIGHT_VOL_*:-volume}: while the key is empty the named volume below is used (existing installations do not change),
+# if install.sh sets the key to a path in the data directory on a new installation, that path is bound. Details: docs/INSTALL.md "Data disk".
+volumes:
+  qubesight_models:
+  vector_data:
+  metadata_pgdata:
+  qubesight_backups:
+  qubesight_cp_secrets:
+  qubesight_gateway_tls:
+  qubesight_updater:
+  restore_mysql_data:
+  restore_scratch:
+
+networks:
+  default:
+    driver: bridge
+  # The metadata PostgreSQL lives only on this internal network (no port is opened to the host). Only the control-plane and worker
+  # connect; the UI is not on this network.
+  metadata_private:
+    internal: true
+    driver: bridge
+  # Management network: gateway, update service and control-plane. Not reachable from outside or from other services.
+  ops_private:
+    internal: true
+    driver: bridge
+
+secrets:
+  metadata_db_password:
+    file: ${QUBESIGHT_SECRETS_DIR:-./secrets}/metadata_db_password
+  metadata_db_app_password:
+    file: ${QUBESIGHT_SECRETS_DIR:-./secrets}/metadata_db_app_password

@@ -1,0 +1,490 @@
+# Account directory: database account -> real person (2.0.119; internal/directory, migration 076). Community (capability `identity`).
+tags:
+  - name: Account Directory
+    description: >-
+      Maps a database account (optionally scoped by server, database type and, for shared accounts, client IP) to a real person: name,
+      mail, department, manager, kind (person, service, shared) and source (manual, csv, ldap). The most specific rule wins (server + user + IP
+      over server + user over user). Alerts and person tickets resolve people through the Go `directory.Resolver`; these endpoints only manage
+      the table. Paths sit under `/api/v1/assurance/identity/` so the access_manager role can use them. Deleting is soft; every change is in the
+      admin audit log (category `account`).
+
+paths:
+  /api/v1/assurance/identity/directory/accounts:
+    get:
+      tags: [Account Directory]
+      operationId: directoryAccountsList
+      summary: List account mappings (search, filter, paging)
+      description: >-
+        Capability `identity`. Roles: admin, access_manager, auditor. `q` searches account, person, mail, department, manager, server and IP.
+        `ldap_available` tells the screen whether the "Suggest from LDAP" button should exist.
+      parameters:
+        - {name: q, in: query, required: false, schema: {type: string}}
+        - {name: kind, in: query, required: false, schema: {type: string, enum: [person, service, shared]}}
+        - {name: source, in: query, required: false, schema: {type: string, enum: [manual, csv, ldap]}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 500, default: 100}}
+        - {name: offset, in: query, required: false, schema: {type: integer, minimum: 0, default: 0}}
+      responses:
+        '200':
+          description: Page of mappings.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/DirectoryAccount'}
+                  total: {type: integer}
+                  ldap_available: {type: boolean}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          description: Settings database unavailable.
+    post:
+      tags: [Account Directory]
+      operationId: directoryAccountCreate
+      summary: Add an account mapping (admin, access_manager)
+      description: >-
+        Validates the record (account required; a person or an IP-scoped shared record needs a name or mail; mails and IP must be valid) and
+        rejects a second active rule for the same account, server, type and IP (409). Written to the audit log.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DirectoryAccountInput'}
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DirectoryAccount'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/assurance/identity/directory/accounts/{id}:
+    put:
+      tags: [Account Directory]
+      operationId: directoryAccountUpdate
+      summary: Change an account mapping, including its scope (admin, access_manager)
+      description: Replaces all fields. The previous state is kept in the change history. Written to the audit log.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DirectoryAccountInput'}
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DirectoryAccount'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    delete:
+      tags: [Account Directory]
+      operationId: directoryAccountDelete
+      summary: Delete an account mapping (soft delete; admin, access_manager)
+      description: The row is marked deleted and its previous state stays in the change history; the same scope can be added again. Written to the audit log.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+      responses:
+        '200':
+          description: Deleted.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string, enum: [deleted]}
+                  id: {type: integer, format: int64}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/assurance/identity/directory/accounts/import:
+    post:
+      tags: [Account Directory]
+      operationId: directoryAccountsImport
+      summary: Import mappings from CSV, preview first (admin, access_manager)
+      description: >-
+        Body `{csv, apply}`. With `apply` false nothing is written: the response lists every row with its action (create, update, unchanged,
+        error) and a per-row error text. With `apply` true the valid rows are written in one transaction (rows with errors are skipped and
+        counted). Header names are matched loosely (account, server, db_type, client_ip, name, mail, department, manager_name, manager_mail, kind,
+        note; Turkish names too); comma, semicolon or tab separated; UTF-8 BOM allowed; at most 5000 rows and 4 MB. A scope that appears twice
+        in the file is a row error. Imported rows get source `csv`. Written to the audit log.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [csv]
+              properties:
+                csv: {type: string}
+                apply: {type: boolean, default: false}
+      responses:
+        '200':
+          description: Preview or result.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  applied: {type: boolean}
+                  rows:
+                    type: array
+                    items: {$ref: '#/components/schemas/DirectoryImportRow'}
+                  summary:
+                    type: object
+                    properties:
+                      create: {type: integer}
+                      update: {type: integer}
+                      unchanged: {type: integer}
+                      errors: {type: integer}
+                  result:
+                    type: object
+                    description: Present when `applied` is true.
+                    properties:
+                      created: {type: integer}
+                      updated: {type: integer}
+                      unchanged: {type: integer}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/assurance/identity/directory/accounts/export:
+    get:
+      tags: [Account Directory]
+      operationId: directoryAccountsExport
+      summary: Export all mappings as CSV
+      description: >-
+        UTF-8 CSV with BOM in the same column order the import reads, so an export can be edited and imported back. Cells that start with
+        `=`, `+`, `-` or `@` are prefixed with an apostrophe (spreadsheet formula injection). Roles: admin, access_manager, auditor. Written to the
+        audit log (category `export`).
+      responses:
+        '200':
+          description: CSV file.
+          content:
+            text/csv:
+              schema: {type: string}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/assurance/identity/directory/accounts/template:
+    get:
+      tags: [Account Directory]
+      operationId: directoryAccountsTemplate
+      summary: Download the people-list CSV template
+      description: >-
+        A ready-to-fill people list: `employee_number;username;first_name;last_name;mail;department;manager`. The import accepts many header
+        spellings in Turkish and English (sicil, sicil_no, employee_id, kullanici, username, ad, soyad, eposta, bolum, yonetici ...). Every identity
+        column (account, employee number, username) of a person becomes its own mapping, so the person is found whether the employee number is the DB
+        user or the OS user. The manager column may hold an employee number or username from the same file, or a mail address. Roles: admin,
+        access_manager, auditor.
+      responses:
+        '200':
+          description: CSV file.
+          content:
+            text/csv:
+              schema: {type: string}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/assurance/identity/directory/ldap-bulk:
+    post:
+      tags: [Account Directory]
+      operationId: directoryLdapBulk
+      summary: Look a list of unmapped accounts up in LDAP (preview, then save)
+      description: >-
+        Body `{accounts: [..up to 50], apply}`. `apply=false` returns a preview table: per account the matched name, mail, department, manager name
+        and mail, or the reason (`ldap_not_found`, `ldap_no_mail`, `ldap_ambiguous`, `ldap_unreachable`, `ldap_budget`, `ldap_cap`, `already_mapped`).
+        `apply=true` repeats the lookup on the server (nothing is taken from the client) and saves every found person with source `ldap`
+        (audited per entry and once for the run). Lookups are bounded: per-lookup timeout, total time budget, at most 25 lookups per call (`cap`,
+        `capped` say what was cut). Account names are tried as typed, then normalised (`DOMAIN\\user`, `user@domain`, customer rule). 409 when LDAP
+        is not configured. Roles: admin, access_manager.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Preview or result.
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          description: No accounts or more than 50.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: LDAP is not configured.
+  /api/v1/assurance/identity/directory/accounts/{id}/ldap-refresh:
+    post:
+      tags: [Account Directory]
+      operationId: directoryAccountLdapRefresh
+      summary: Refresh an entry whose source is LDAP
+      description: >-
+        Looks the account up again (fresh, no cache). Found: the filled LDAP fields (name, mail, department, manager) overwrite the entry; an empty
+        LDAP field never erases a value. Not found, no mail or ambiguous: the entry is NOT changed or deleted, it is flagged (`source_state`
+        `not_found`, `no_mail`, `ambiguous`, with `source_checked_at`). Directory unreachable: 502, nothing changes. Only entries with source `ldap`
+        (400 otherwise). Audited. Roles: admin, access_manager.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - {name: id, in: path, required: true, schema: {type: integer}}
+      responses:
+        '200':
+          description: "`{entry, state, changed}`."
+          content:
+            application/json:
+              schema: {type: object}
+        '400':
+          description: The entry's source is not LDAP.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No such entry.
+        '409':
+          description: LDAP is not configured.
+        '502':
+          description: The directory could not be reached.
+  /api/v1/assurance/identity/service-mark:
+    get:
+      tags: [Account Directory]
+      operationId: directoryServiceMarkState
+      summary: Application-account mark state of the account behind an alert, a person ticket or a needs-mapping row
+      description: >-
+        2.0.139. `source` is `alert` (`ref` = alert id), `ticket` (`ref` = person ticket id) or `account` (`db_user` + optional `server`, the
+        needs-mapping row). For alert and ticket the account and server are read on the server from the alert evidence / ticket; the query's
+        `db_user` is ignored. `service` = resolution says service account at this scope; `marked` = the exact-scope entry was marked by this
+        button and can be undone here. Roles: admin, analyst, dba, auditor, access_manager (access_manager only with `source=account`).
+      parameters:
+        - {name: source, in: query, required: true, schema: {type: string, enum: [alert, ticket, account]}}
+        - {name: ref, in: query, required: false, schema: {type: string}}
+        - {name: db_user, in: query, required: false, schema: {type: string}}
+        - {name: server, in: query, required: false, schema: {type: string}}
+      responses:
+        '200':
+          description: State.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DirectoryServiceMarkState'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [Account Directory]
+      operationId: directoryServiceMark
+      summary: Mark (or unmark) the account as an application account (admin, analyst, access_manager)
+      description: >-
+        2.0.139. One-click "this is an application account" from an alert, a person ticket or a needs-mapping row. Uses the existing directory:
+        the exact-scope entry (account + server, no IP) becomes `kind=service` (its previous state is kept in the change history), or a new
+        `kind=service`, `source=manual` entry is added. From then on the account is skipped by intent mails (`alert_intent`) and by the
+        `sensitive_read` alert. `undo=true` reverses only what this button did: an entry it added is soft-deleted, an entry it changed gets its
+        previous kind and note back; an entry that was a service account before returns 409. Marking from a ticket adds a note to the thread.
+        DBA is deliberately not allowed (the owner of monitored accounts must not exempt them). Audited (`directory_service_mark` /
+        `directory_service_unmark`, category `account`); directory history actions `mark_service` / `unmark_service`.
+        A mark also settles what waited on the account's mapping: its pending-mapping items become excluded (reason `service_account`, so the
+        needs-mapping list and every counter drop at once) and the open tickets that exist ONLY because the person was missing (opened by an
+        automation, every item of the ticket belongs to this account with reason `fallback_recipient`) are closed with closed_why
+        `app_account` (the UI shows it in the user's language) and an audit entry `person_ticket_closed_app_account`. Tickets for a real person,
+        an alert, a report, a manual question or a finding are never closed. The response adds `items_resolved` and `tickets_closed` (ids).
+        Undo does not reopen anything; future events of the account create mapping-pending rows again. The needs-mapping list and the Decision
+        Center count also apply the same settlement once to accounts that were marked earlier.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [source]
+              properties:
+                source: {type: string, enum: [alert, ticket, account]}
+                ref: {type: string, description: Alert id or person ticket id.}
+                db_user: {type: string, description: Only for source=account.}
+                server: {type: string, description: Only for source=account; empty = every server.}
+                undo: {type: boolean, default: false}
+      responses:
+        '200':
+          description: Done. `changed` is false when the account was already a service account.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  changed: {type: boolean}
+                  state: {$ref: '#/components/schemas/DirectoryServiceMarkState'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/assurance/identity/directory/unmapped:
+    get:
+      tags: [Account Directory]
+      operationId: directoryUnmapped
+      summary: Accounts seen in recent activity that have no mapping
+      description: >-
+        Database accounts with events in the last 7 days (busiest first) that have no active rule at all, with event count, last seen time
+        and up to three server addresses. Reads the activity store, so the access_manager role is refused (roles: admin, auditor). When the
+        activity store is not available the list is empty and `activity_available` is false.
+      parameters:
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 500, default: 50}}
+        - {name: offset, in: query, required: false, schema: {type: integer, minimum: 0, default: 0}}
+        - {name: q, in: query, required: false, description: Case-insensitive substring of the account or server name., schema: {type: string}}
+      responses:
+        '200':
+          description: Unmapped accounts.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        account: {type: string}
+                        events: {type: integer, format: int64}
+                        last_seen: {type: string, format: date-time}
+                        servers: {type: array, items: {type: string}}
+                  total: {type: integer, description: Number of unmapped accounts matching the search (the page may be shorter).}
+                  all: {type: integer, description: Number of unmapped accounts found before the search (at most the 2000 busiest accounts are scanned).}
+                  days: {type: integer}
+                  activity_available: {type: boolean}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/assurance/identity/directory/ldap-suggest:
+    get:
+      tags: [Account Directory]
+      operationId: directoryLdapSuggest
+      summary: Look an account name up in the configured LDAP directory (suggestion only)
+      description: >-
+        Searches the directory with the service account and returns name, mail, department and the manager's name and mail as a suggestion;
+        nothing is saved until the user accepts it in the add dialog (source `ldap`). 409 when LDAP is not configured/enabled, 404 when the
+        account is not found or ambiguous, 502 when the directory cannot be reached. Roles: admin, access_manager.
+      parameters:
+        - {name: account, in: query, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Suggestion.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  username: {type: string}
+                  name: {type: string}
+                  mail: {type: string}
+                  department: {type: string}
+                  manager_name: {type: string}
+                  manager_mail: {type: string}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '502':
+          description: The directory could not be reached.
+
+components:
+  schemas:
+    DirectoryServiceMarkState:
+      type: object
+      properties:
+        db_user: {type: string}
+        server: {type: string}
+        service: {type: boolean, description: Resolution at this scope says service (application) account.}
+        marked: {type: boolean, description: The exact-scope entry was marked by the one-click button and can be undone there.}
+        account: {$ref: '#/components/schemas/DirectoryAccount'}
+    DirectoryAccountInput:
+      type: object
+      required: [db_user]
+      properties:
+        db_user: {type: string, description: Database account name (matched case-insensitively).}
+        server: {type: string, description: Optional scope - server name or address.}
+        db_type: {type: string, description: Optional scope - database type (lower case, for example oracle, postgresql).}
+        client_ip: {type: string, description: Optional scope - client IP; for a shared account this is what finds the person.}
+        name: {type: string}
+        mail: {type: string}
+        department: {type: string}
+        manager_name: {type: string}
+        manager_mail: {type: string}
+        note: {type: string}
+        kind: {type: string, enum: [person, service, shared], default: person}
+        source: {type: string, enum: [manual, ldap], default: manual, description: '`ldap` when a suggestion was accepted; `csv` is set by the import only.'}
+    DirectoryAccount:
+      allOf:
+        - $ref: '#/components/schemas/DirectoryAccountInput'
+        - type: object
+          properties:
+            id: {type: integer, format: int64}
+            source: {type: string, enum: [manual, csv, ldap]}
+            created_by: {type: string}
+            created_at: {type: string, format: date-time}
+            updated_by: {type: string}
+            updated_at: {type: string, format: date-time}
+    DirectoryImportRow:
+      type: object
+      properties:
+        line: {type: integer}
+        action: {type: string, enum: [create, update, unchanged, error]}
+        account: {$ref: '#/components/schemas/DirectoryAccount'}
+        error: {type: string}
+        error_en: {type: string}
+        field: {type: string}

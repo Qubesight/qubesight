@@ -1,0 +1,7 @@
+-- Keep the PostgreSQL settings record compatible with the Guardium SMTP/SNMP API.
+ALTER TABLE smtp_settings
+    ADD COLUMN IF NOT EXISTS mail_host VARCHAR(255) NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS mail_port INT NOT NULL DEFAULT 25,
+    ADD COLUMN IF NOT EXISTS mail_username VARCHAR(255) NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS mail_from VARCHAR(255) NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS mail_starttls VARCHAR(32) NOT NULL DEFAULT 'NONE';

@@ -1,0 +1,412 @@
+tags:
+  - name: Assistant chat
+    description: |
+      "Ask AI" (Enterprise). It runs on the active large-model provider (Settings → Assistant) or, when none is active and a local model is
+      loaded, on the built-in local model (engine `local`, since 2.0.141). A conversation in the console: the model answers by calling QubeSight's read-only MCP tools (ask_activity, list_reports, run_report, security_overview,
+      security_events, threat_signals, investigate_activity, list_alerts, sensitive_data) step by step. Every tool runs as an internal
+      request with the signed-in user's own identity and the same role decision as the UI, so a role cannot see more in the chat than on
+      its screens. Tool results are given to the model as untrusted data; when the provider masks literals, SQL values reach it as `?`.
+      The loop is bounded (6 model steps, 10 tool calls) and a user runs one turn at a time. A turn on an external provider is also bounded to 170 s.
+      A turn on the local model has no total time limit (it ends when the client disconnects, when the local model server stops answering or at the
+      administrator's local wait limit); the stream carries `: keepalive` comment lines every 15 s so it stays open, and nothing leaves the
+      installation (no masking, no data policy). Before a local turn the server compares the context size the local model server reports with what the
+      request needs (prompt, tool catalog, room for one tool result, answer budget; estimated at 3 characters per token) and answers with an `error`
+      event that names both numbers when it does not fit. Without `session_id` the conversation
+      is not stored on the server: the client sends the text history with each turn (Security dashboard → Investigate panels). With
+      `session_id` (the Assistant page, since 2.0.98) the conversation is a stored session of the caller (see Assistant sessions): the
+      server reads the earlier turns and stores the question and the answer. With `investigate`, the conversation is about one Security dashboard
+      event: the evidence of POST /api/v1/analysis/investigate (including the login pattern L) is given to the model and the first answer
+      is a semantic assessment with a verdict.
+paths:
+  /api/v1/analysis/chat/status:
+    get:
+      tags: [Assistant chat]
+      operationId: assistantChatStatus
+      summary: Is Ask AI available
+      description: |
+        Whether the chat can run: Enterprise licence and either an active, valid large-model provider (`engine: external`) or, with no provider
+        active, a loaded local model (`engine: local`). Roles: admin, analyst, dba, auditor.
+        With `engine: local` the status also says, before anyone types, what the context gate will decide (`context_needed`, `context_ok`,
+        `context_message`; separate figures for the Investigate chat). The plain figures are those of the direct question path (the plan request
+        of the question pipeline: its instructions, example pairs, the question and the answer budget; no tool catalog); the Investigate figures
+        and, with `local=1`, the figures for the agent and flow pickers are the tool loop's. The figures come from the model's own tokenizer when the
+        local server can be reached (`context_measured: true`), otherwise from a rough estimate.
+        With `engine: local` the status also says what the next question will meet: `warm` (warm, warming, asleep, cold), the prompt and generation
+        speeds the server measured on its own answers or, before any, on the model check (`estimate_basis`: turns, check) and the expected time
+        to the first answer of a question on the direct question path (`first_answer_seconds`: the last real turn's time when there is one). Capability: `analytics`. Side effect only with `warm=1`: the server then evaluates the instructions
+        of the question pipeline once in the background (the Q&A prompt warm-up), at background priority, only while the local model is idle; a real request preempts it. No other side effects.
+      parameters:
+        - name: local
+          in: query
+          required: false
+          schema: {type: string, enum: ['1']}
+          description: "`1`: also fill the `context_*` fields for the local model while an external provider answers (`engine` stays `external`). Used by the agent and flow model pickers. Ignored when no local model is loaded."
+        - name: warm
+          in: query
+          required: false
+          schema: {type: string, enum: ['1']}
+          description: "`1` (sent by the Assistant page only, never by the pickers): with `engine: local`, start one background evaluation of the question pipeline's instructions so the first question does not pay for them. Skipped while another local job runs or when the instructions are already evaluated."
+        - name: lang
+          in: query
+          required: false
+          schema: {type: string, enum: [tr, en]}
+          description: "Language of the chat instructions to warm and to estimate (default `tr`). Only used with `engine: local`."
+      responses:
+        '200':
+          description: Availability.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  available: {type: boolean}
+                  enterprise: {type: boolean}
+                  engine: {type: string, enum: [external, local], description: Who answers (absent when not available).}
+                  provider: {type: string}
+                  kind: {type: string}
+                  model: {type: string, description: The provider's model, or the local model's name when engine is local.}
+                  tokens_per_second: {type: number, description: "engine local: the speed the model fitness check measured on this server (absent when not measured)."}
+                  context_tokens: {type: integer, description: "engine local: the context size the local model server reports (absent when unknown)."}
+                  context_needed: {type: integer, description: "engine local: the minimum context a question on the direct question path needs: the pipeline's plan request (instructions, example pairs, a short question), its answer budget and room for one corrective re-ask, computed by the function the context gate uses. A question the pipeline cannot take runs the tool loop and is gated again with the loop's larger figure when it gets there. Absent for the external engine."}
+                  context_ok: {type: boolean, description: "engine local: false = the server's context is below context_needed, so every question would be refused by the gate; true when it fits or when the context is unknown (context_tokens absent: the gate does not refuse then). Absent for the external engine."}
+                  context_message: {type: object, description: "engine local, only when context_ok is false: tr / en refusal text with both numbers filled in (the same wording the gate returns when a question is sent)."}
+                  context_needed_investigate: {type: integer, description: "engine local: like context_needed for the Investigate chat, whose prompt also carries the evidence block (up to 20,000 characters)."}
+                  context_ok_investigate: {type: boolean, description: "engine local: like context_ok for the Investigate chat."}
+                  context_message_investigate: {type: object, description: "engine local, only when context_ok_investigate is false: tr / en refusal text for the Investigate chat."}
+                  context_measured: {type: boolean, description: "engine local: true when the context figures were computed from real token counts (llama-server /tokenize); false/absent = a rough estimate (the refusal text says so)."}
+                  prefix_tokens: {type: integer, description: "engine local: size in tokens of the stable part of the direct path's prompt (the plan instructions and example pairs)."}
+                  prefix_measured: {type: boolean, description: "engine local: true when prefix_tokens was counted by the tokenizer, false when estimated."}
+                  warm: {type: string, enum: [warm, warming, asleep, cold], description: "engine local: warm = the model already holds the question pipeline's prompt (warmed today, nothing replaced it); warming = being evaluated now; asleep = the model server unloaded the model, the cache is lost; cold = not evaluated yet or replaced by another job (a tool-loop turn replaces it)."}
+                  prompt_tokens_per_second: {type: number, description: "engine local: prompt evaluation speed (absent when not measured)."}
+                  gen_tokens_per_second: {type: number, description: "engine local: generation speed (absent when not measured)."}
+                  estimate_basis: {type: string, enum: [turns, check, ''], description: "engine local: where the speeds come from: real answers (turns), the model fitness check (check) or nothing measured (empty: no estimate is given)."}
+                  first_answer_seconds: {type: integer, description: "engine local: expected seconds to the answer of a short data question on the direct question path (absent = unknown): the last real turn's time when there is one, else the question and a plan evaluated at the measured speeds plus a few seconds for the query. Cold, asleep and warming states include the evaluation of the prompt. No promise: it depends on the server and the model."}
+                  mask_literals: {type: boolean}
+                  data_policy: {type: string, enum: [open, smart, strict], description: Data policy of the active provider (what the model receives).}
+                  reason: {type: string, enum: [enterprise_required, no_provider, provider_invalid]}
+                  message: {type: object, description: tr / en explanation when not available.}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/analysis/chat:
+    post:
+      tags: [Assistant chat]
+      operationId: assistantChat
+      summary: One chat turn (server-sent events or one JSON answer)
+      description: |
+        Runs one turn of the conversation. With `Accept: text/event-stream` the response is a stream of events:
+        `session` (session mode, first: `{id, title}`), `status` (`{phase, step}`: `thinking` for a model step of the tool loop; on the local engine's direct question path `understanding`,
+        `running_report`, `writing`), `evidence` (investigate mode, once), `tool_start` / `tool_end` (tool name, argument preview, duration,
+        error, a short result preview and a report link), `answer` (final Markdown text, verdict, confidence, report links, model and
+        token usage), `error` (tr / en message) and `done`. Without it, one JSON object `{answer, events}` is returned.
+
+        Read-only (also allowed for auditors). Side effects: writes an `assistant_chat` self-audit record per turn (provider, model,
+        steps, tool names, token counts, verdict) and an `assistant_chat_tool` record per tool call (argument names, duration, error).
+        Roles: admin, analyst, dba, auditor. Capability: `analytics`; Enterprise licence and an active large-model provider or a loaded local model.
+        On the local model the record carries `source: local`, the model name and `path`: `direct_action_hint` (the message asked to create or change something - an alert rule, report, scheduled delivery, ticket, masking; a fixed text names the page and, where the external engine's tools cover it, the external model; no model call, no query), `direct` (the question pipeline answered; no model round chose a tool), `direct_followup_unclear` (a follow-up that states nothing that changes the earlier question: a fixed text, no model, the earlier plan kept), `direct_then_plain` (the pipeline
+        could not take the question: one short plain request without tools answered it) or `loop` (the tool loop ran: the Investigate chat). On the local engine a data question is answered by the same
+        pipeline as `POST /api/v1/analysis/ask` (the answer is the pipeline's templated sentence, with a table or sample events when it has them and the report link). The model plans the new message
+        alone; when the saved chat has an earlier plan and the message is a follow-up (it starts with a follow-up word, or states only a time and/or filter values and has no question word of its own),
+        QubeSight merges the plans (what the message states replaces that part, the rest is kept) and the answer starts with a line saying what was kept and what changed. The plan a direct answer ran with is
+        returned and saved as `direct_plan` in the answer so the next turn can build on it (saved chats only). The tool loop has guards on both engines: an identical
+        repeated call is not run again, and a model that does not answer then ends the turn with an honest answer built from what was gathered; on the local engine the loop runs for the Investigate chat only,
+        at most three model rounds and a wall-clock budget (10 minutes, more when the measured speed is low).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [messages]
+              properties:
+                messages:
+                  type: array
+                  maxItems: 30
+                  description: Text history, alternating user / assistant, starting and ending with a user message (at most 8000 characters each).
+                  items:
+                    type: object
+                    required: [role, content]
+                    properties:
+                      role: {type: string, enum: [user, assistant]}
+                      content: {type: string, maxLength: 8000}
+                lang: {type: string, enum: [tr, en], description: Answer language (default tr).}
+                session_id:
+                  type: string
+                  description: |
+                    `new` opens a stored session for the caller (the question becomes its title; a `session` event with `{id, title}` is
+                    sent first); a session id continues that session of the caller (404 if it is not the caller's). In session mode only the
+                    last user message of `messages` is used; earlier turns (at most 20 messages) are read from the server. Not allowed
+                    together with `investigate`. Side effects in session mode: the question and the answer (text, tool steps, report
+                    links, proposal summaries without confirmation tokens, model and token usage, or the error) are stored;
+                    `assistant_session_create` (new session) and `assistant_chat_question` (every question; session id and the question
+                    with quoted values, e-mail addresses and digit runs of 6+ masked) self-audit records are written.
+                investigate:
+                  type: object
+                  description: The Security dashboard event the conversation is about (same fields as POST /api/v1/analysis/investigate).
+                  required: [time]
+                  properties:
+                    time: {type: string}
+                    user: {type: string}
+                    ip: {type: string}
+                    server: {type: string}
+                    db: {type: string}
+                    session_id: {type: string}
+                    program: {type: string}
+                    verb: {type: string}
+                    objects: {type: string}
+                    sql: {type: string, maxLength: 4000}
+                    key: {type: string}
+                    title: {type: string}
+                    window_minutes: {type: integer, minimum: 1, maximum: 1440}
+      responses:
+        '200':
+          description: Event stream (text/event-stream) or the answer with the event list (application/json).
+          content:
+            text/event-stream:
+              schema: {type: string}
+            application/json:
+              schema:
+                type: object
+                properties:
+                  answer:
+                    type: object
+                    properties:
+                      text: {type: string, description: Markdown.}
+                      verdict: {type: string, enum: ['', benign, suspicious, malicious, needs_more_info]}
+                      confidence: {type: string, enum: ['', low, medium, high]}
+                      direct_plan:
+                        type: object
+                        description: Local engine, direct question path only; the query plan the answer ran with (the next turn of a saved chat builds on it).
+                        additionalProperties: true
+                      reports:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            ref: {type: string}
+                            title: {type: string}
+                            name: {type: string}
+                            params:
+                              type: array
+                              items:
+                                type: object
+                                properties:
+                                  key: {type: string}
+                                  value: {type: string}
+                            from: {type: string}
+                            to: {type: string}
+                            group_by: {type: string}
+                      llm: {type: object, description: Provider, kind and model that answered.}
+                      usage:
+                        type: object
+                        properties:
+                          steps: {type: integer}
+                          tool_calls: {type: integer}
+                          input_tokens: {type: integer}
+                          output_tokens: {type: integer}
+                          ms: {type: integer}
+                  events:
+                    type: array
+                    items: {type: object}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Role not allowed, or the assistant chat is an Enterprise feature (code chat_unavailable, reason enterprise_required).
+        '409':
+          description: No active or valid large-model provider (code chat_unavailable, reason no_provider / provider_invalid).
+        '404':
+          description: Session mode; the session does not exist or is not the caller's.
+        '429':
+          description: A previous turn of this user is still running.
+        '502':
+          description: The provider failed or the evidence could not be read (JSON mode; in stream mode an error event).
+  /api/v1/analysis/chat/confirm:
+    post:
+      tags: [Assistant chat]
+      operationId: assistantChatConfirm
+      summary: Apply or drop a change proposed in the chat
+      description: |
+        The chat's write tools (`create_alert_rule`, `update_alert_rule`, `create_saved_report`, `create_report_delivery`) only propose a
+        change; the console shows a confirmation card (`proposal` event: summary, `payload_hash`, single-use token). This endpoint applies
+        (`apply`) or drops (`cancel`) it. The token is bound to the signed-in user and the exact proposal (`payload_hash` must match),
+        expires after 15 minutes and works once; the model never sees it. The change is applied as the confirming user through the same
+        role decision as the UI (an auditor cannot apply anything). Browser session only (API keys are refused).
+
+        Side effects: the target endpoint's own record plus `ai_change_applied` ("created via AI chat by <user>") or `ai_change_cancelled`.
+        Roles: admin, analyst, dba, auditor (the target decides). Capability: `analytics`.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, action]
+              properties:
+                token: {type: string}
+                payload_hash: {type: string}
+                action: {type: string, enum: [apply, cancel]}
+      responses:
+        '200':
+          description: Applied or cancelled.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string, enum: [applied, cancelled]}
+                  proposal_id: {type: integer}
+                  object_type: {type: string, enum: [alert_rule, report, report_delivery]}
+                  object_id: {type: string}
+                  link: {type: string, description: Console path of the created or changed object.}
+                  result: {type: object}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Unknown, expired, already used, foreign or changed proposal, or the target endpoint refused the change.
+  /api/v1/analysis/mcp/proposals:
+    get:
+      tags: [Assistant chat]
+      operationId: mcpProposalsPending
+      summary: Changes proposed through the caller's MCP keys, waiting for approval
+      description: |
+        The write tools of the MCP server (`create_alert_rule`, `update_alert_rule`, `create_saved_report`, `create_report_delivery`) only
+        propose a change and never return an approval token; the MCP client cannot apply it. The key's owner sees the pending proposals
+        here (up to 50, not expired, newest first) and approves or rejects each one with `POST /api/v1/analysis/mcp/proposals/{id}/decision`.
+        Each item carries the summary the user must read and the `payload_hash` that binds an approval to exactly that content.
+        Browser session only (API keys are refused). Roles: admin, analyst, dba, auditor. Capability: `analytics`.
+      responses:
+        '200':
+          description: The caller's pending proposals.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  proposals:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        proposal_id: {type: integer}
+                        tool: {type: string}
+                        api_key: {type: string, description: Prefix of the MCP key that proposed it.}
+                        payload_hash: {type: string}
+                        summary: {type: object}
+                        created_at: {type: string, format: date-time}
+                        expires_at: {type: string, format: date-time}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/analysis/mcp/proposals/{id}/decision:
+    post:
+      tags: [Assistant chat]
+      operationId: mcpProposalDecision
+      summary: Approve or reject a change proposed through an MCP key
+      description: |
+        Applies (`apply`) or drops (`cancel`) a pending proposal that one of the caller's MCP keys made. `payload_hash` is required and must
+        equal the value shown with the proposal (the user approves exactly what was displayed). Only the proposal's owner can decide, only
+        from a browser session (API keys are refused, so an MCP client cannot approve its own proposal); it expires after 15 minutes and works
+        once. The change is applied as the approving user through the same role decision as the UI.
+
+        Side effects: the target endpoint's own record plus `ai_change_applied` ("proposed via MCP key <prefix>, approved in the console by
+        <user>") or `ai_change_cancelled`. Roles: admin, analyst, dba, auditor (the target decides). Capability: `analytics`.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - name: id
+          in: path
+          required: true
+          schema: {type: integer}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, payload_hash]
+              properties:
+                payload_hash: {type: string}
+                action: {type: string, enum: [apply, cancel]}
+      responses:
+        '200':
+          description: Applied or cancelled.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string, enum: [applied, cancelled]}
+                  proposal_id: {type: integer}
+                  object_type: {type: string, enum: [alert_rule, report, report_delivery]}
+                  object_id: {type: string}
+                  link: {type: string}
+                  result: {type: object}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Unknown, expired, already decided, foreign or changed proposal, or the target endpoint refused the change.
+  /api/v1/system/reports/create:
+    post:
+      tags: [Assistant chat]
+      operationId: reportCreateOne
+      summary: Add one saved report (append only)
+      description: |
+        Adds one report definition: a copy of `base_report` with saved filters and a default time range. Unlike the full-list
+        `POST /api/v1/system/reports`, it never deletes or overwrites a definition; an existing name is refused (409). Used by the
+        chat and MCP `create_saved_report` tool. Admin only. Capability: `reports`.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, base_report]
+              properties:
+                name: {type: string, maxLength: 120}
+                description: {type: string}
+                base_report: {type: string}
+                params:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      key: {type: string}
+                      value: {type: string}
+                time_range: {type: string, enum: [1h, 24h, 7d, 30d, 1y], description: Default time range of the saved report. There is no all-time range (largest is 1y).}
+                source: {type: string, enum: [ai], description: 'Optional (2.0.119). "ai" marks the report as created with AI; stored in the report definition (catalog shows an AI label).'}
+                prompt: {type: string, description: 'The sentence the report was built from (with source "ai"; kept up to 500 characters).'}
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string}
+                  report: {type: object}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: A report with this name already exists.

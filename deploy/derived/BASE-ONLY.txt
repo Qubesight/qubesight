@@ -1,0 +1,5 @@
+# Rows of deploy/images.lock that are only the BASE of a derived image (deploy/derived/*): the vendor image itself no longer ships, the derived image does.
+# scripts/security/cve-scan.sh --lock-set does not scan these rows; the derived image (make-own-images.sh, signed record) is scanned by make-release-patch.sh instead.
+postgres:16-alpine
+mysql:8.4
+clickhouse/clickhouse-server:26.8.65.19

@@ -1,0 +1,18 @@
+</AuditRecord>
+<AuditRecord><Audit_Type>1</Audit_Type><Session_Id>100027</Session_Id><StatementId>3</StatementId><EntryId>2</EntryId><Extended_Timestamp>2026-11-27T07:49:53.347975Z</Extended_Timestamp><DB_User>APP</DB_User><OS_User>oracle</OS_User><Userhost>db1.example.com</Userhost><OS_Process>541</OS_Process><Instance_Number>0</Instance_Number><Object_Schema>SYS</Object_Schema><Object_Name>DUAL</Object_Name><Action>3</Action><Returncode>0</Returncode><Scn>468416</Scn><DBID>2222222222</DBID>
+<Sql_Text>SELECT USER FROM DUAL</Sql_Text>
+</AuditRecord>
+<AuditRecord><Audit_Type>1</Audit_Type><Session_Id>100027</Session_Id><StatementId>5</StatementId><EntryId>3</EntryId><Extended_Timestamp>2026-11-27T07:49:53.358892Z</Extended_Timestamp><DB_User>APP</DB_User><OS_User>oracle</OS_User><Userhost>db1.example.com</Userhost><OS_Process>541</OS_Process><Instance_Number>0</Instance_Number><Object_Schema>SYSTEM</Object_Schema><Object_Name>SQLPLUS_PRODUCT_PROFILE</Object_Name><Action>3</Action><Returncode>0</Returncode><Scn>468416</Scn><DBID>2222222222</DBID>
+<Sql_Text>SELECT ATTRIBUTE,SCOPE,NUMERIC_VALUE,CHAR_VALUE,DATE_VALUE FROM SYSTEM.PRODUCT_PRIVS WHERE (UPPER(&apos;SQL*Plus&apos;) LIKE UPPER(PRODUCT)) AND (USER LIKE USERID)</Sql_Text>
+</AuditRecord>
+<AuditRecord><Audit_Type>1</Audit_Type><Ses
+---11g .aud
+LENGTH : '155'
+ACTION :[7] 'CONNECT'
+DATABASE USER:[1] '/'
+PRIVILEGE :[6] 'SYSDBA'
+CLIENT USER:[6] 'oracle'
+CLIENT TERMINAL:[0] ''
+STATUS:[1] '0'
+DBID:[10] '2222222222'
+

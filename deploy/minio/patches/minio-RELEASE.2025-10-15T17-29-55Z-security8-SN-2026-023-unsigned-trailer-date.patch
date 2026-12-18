@@ -1,0 +1,32 @@
+QubeSight MinIO patch 8 of the security patches: the request date of STREAMING-UNSIGNED-PAYLOAD-TRAILER uploads is checked like every other signed request (SN-2026-023).
+Applies on top of patches 1 to 7 on tag RELEASE.2025-10-15T17-29-55Z.
+
+Origin: OWN change; the idea is in the advisory SN-2026-023 of the fork pgsty/silo (https://silo.pgsty.com/blog/security/20261111-streaming-unsigned-trailer-replay/,
+fork commit 14ecb222e). No fork code was copied, the fork's cmd/auth-handler.go hunk was not applied; this one was written against the tag. The part of the advisory about the
+missing s3:signatureversion / s3:authType policy condition values is NOT ported (the product uses no policy conditions).
+Root cause: setAuthMiddleware checks the X-Amz-Date header against globalMaxSkewTime (15 minutes) for authTypeSigned, SignedV2, StreamingSigned and StreamingSignedTrailer, but not for
+authTypeStreamingUnsignedTrailer (x-amz-content-sha256: STREAMING-UNSIGNED-PAYLOAD-TRAILER, PUT only). newUnsignedV4ChunkedReader verifies the header signature (doesSignatureMatch has no
+date check either) and the body is not covered by it, so a captured request could be replayed for as long as the access key lives, with another body of the same decoded length.
+Reproduced on our qs3 build (root credentials, 127.0.0.1): a header-signed unsigned-trailer PUT dated 3 and 400 days earlier is accepted (HTTP 200) and creates a new version in a
+COMPLIANCE-locked bucket; the same requests answer 403 RequestTimeTooSkewed with this patch. Replay creates a new version; it does not alter or remove an existing locked version.
+Fix: such a request needs a date within 15 minutes, like all other signed modes. A request without an Authorization header stays anonymous (only a bucket policy can allow it) and has no
+signed date to check. The window is reduced to the one every UNSIGNED-PAYLOAD request has; replay inside 15 minutes with another body stays possible by design of unsigned payloads, the
+protection against it is TLS on the path (see docs/plans/VENDOR_IMAGES_2_0_141.md, section 4.8).
+diff --git a/cmd/auth-handler.go b/cmd/auth-handler.go
+index e29b229..9e4db75 100644
+--- a/cmd/auth-handler.go
++++ b/cmd/auth-handler.go
+@@ -620,7 +620,12 @@ func setAuthMiddleware(h http.Handler) http.Handler {
+ 
+ 		aType := getRequestAuthType(r)
+ 		switch aType {
+-		case authTypeSigned, authTypeSignedV2, authTypeStreamingSigned, authTypeStreamingSignedTrailer:
++		case authTypeSigned, authTypeSignedV2, authTypeStreamingSigned, authTypeStreamingSignedTrailer, authTypeStreamingUnsignedTrailer:
++			if aType == authTypeStreamingUnsignedTrailer && r.Header.Get(xhttp.Authorization) == "" {
++				// Anonymous upload (only a bucket policy can allow it): there is no signed date to check.
++				h.ServeHTTP(w, r)
++				return
++			}
+ 			// Verify if date headers are set, if not reject the request
+ 			amzDate, errCode := parseAmzDateHeader(r)
+ 			if errCode != ErrNone {

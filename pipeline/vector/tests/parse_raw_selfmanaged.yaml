@@ -1,0 +1,315 @@
+# Database audit formats on the customer's own server (2.0.114): Vector does NOT TOUCH these lines (is_parsed=false); the worker parses them (hanaselfmanaged.go, mysqlselfmanaged.go, oracleselfmanaged.go, ...).
+# Real/documented fixture lines: cmd/control-plane/internal/worker/testdata/*. Run with: scripts/vector-test.sh or go test ./internal/api -run TestVectorParseRawSelfManaged.
+tests:
+  - name: selfmanaged_mariadb_syslog_5424_0_is_not_claimed_by_vector
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: "<142>1 2026-11-26T21:18:10.188725+03:00 db1.example.com mysql-server_auditing - - -   db1.example.com,root,localhost,4,4,QUERY,,'CREATE DATABASE wl',0"
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, false)
+  - name: selfmanaged_mariadb_syslog_5424_1_is_not_claimed_by_vector
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: "<142>1 2026-11-26T21:18:10.195345+03:00 db1.example.com mysql-server_auditing - - -   db1.example.com,root,localhost,4,5,QUERY,wl,'CREATE TABLE wl.events (id int auto_increment primary key, note text)',0"
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, false)
+  - name: selfmanaged_mariadb_syslog_3164_0_is_not_claimed_by_vector
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: "<142>Nov 26 21:18:10 db1.example.com mysql-server_auditing:  db1.example.com,root,localhost,4,0,CONNECT,,TLSv1.3,0"
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, false)
+  - name: selfmanaged_percona_json_syslog_5424_0_is_not_claimed_by_vector
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: "<150>1 2026-11-26T21:25:20.433140+03:00 db1.example.com percona-audit - - -  {\"audit_record\":{\"name\":\"Query\",\"record\":\"3_1970-01-01T00:00:00\",\"timestamp\":\"2026-11-26T18:25:20Z\",\"command_class\":\"select\",\"connection_id\":\"9\",\"status\":0,\"sqltext\":\"select @@version_comment limit 1\",\"user\":\"root[root] @ localhost []\",\"host\":\"localhost\",\"os_user\":\"\",\"ip\":\"\",\"db\":\"\"}}"
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, false)
+  - name: selfmanaged_percona_json_syslog_5424_1_is_not_claimed_by_vector
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: "<150>1 2026-11-26T21:25:20.438270+03:00 db1.example.com percona-audit - - -  {\"audit_record\":{\"name\":\"Query\",\"record\":\"4_1970-01-01T00:00:00\",\"timestamp\":\"2026-11-26T18:25:20Z\",\"command_class\":\"create_db\",\"connection_id\":\"9\",\"status\":0,\"sqltext\":\"CREATE DATABASE wl\",\"user\":\"root[root] @ localhost []\",\"host\":\"localhost\",\"os_user\":\"\",\"ip\":\"\",\"db\":\"\"}}"
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, false)
+  - name: selfmanaged_percona_json_syslog_3164_0_is_not_claimed_by_vector
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: "<150>Nov 26 21:25:20 db1.example.com percona-audit: {\"audit_record\":{\"name\":\"Connect\",\"record\":\"2_1970-01-01T00:00:00\",\"timestamp\":\"2026-11-26T18:25:20Z\",\"connection_id\":\"9\",\"status\":0,\"user\":\"root\",\"priv_user\":\"root\",\"os_login\":\"\",\"proxy_user\":\"\",\"host\":\"localhost\",\"ip\":\"\",\"db\":\"\"}}"
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, false)
+  - name: selfmanaged_percona_json_file_line_0_is_not_claimed_by_vector
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: "{\"audit_record\":{\"name\":\"Query\",\"record\":\"7305338_2026-11-26T18:23:49\",\"timestamp\":\"2026-11-26T18:25:17Z\",\"command_class\":\"select\",\"connection_id\":\"10\",\"status\":0,\"sqltext\":\"select @@version_comment limit 1\",\"user\":\"root[root] @ localhost []\",\"host\":\"localhost\",\"os_user\":\"\",\"ip\":\"\",\"db\":\"\"}}"
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, false)
+  - name: selfmanaged_hana_csv_0_is_not_claimed_by_vector
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: "2026-11-26 10:15:30.123456;indexserver;hana1.example.com;HXE;90;39003;HXE;192.0.2.50;app1.example.com;4211;51022;qs_logon;INFO;CONNECT;APPUSER;;;;;;;SUCCESSFUL;;;;;;;;400123;;;;;;;hdbsql;;;;;;;;;;;;;;"
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, false)
+  - name: selfmanaged_hana_csv_1_is_not_claimed_by_vector
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: "2026-11-26 10:15:31.000001;indexserver;hana1.example.com;HXE;90;39003;HXE;192.0.2.50;app1.example.com;4211;51022;qs_logon;CRITICAL;CONNECT;MALLORY;;;;;;;UNSUCCESSFUL;;;;;;authentication failed;;0;;;;;;;hdbsql;;;;;;;;;;;;;;"
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, false)
+  - name: selfmanaged_hana_csv_2_is_not_claimed_by_vector
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: "2026-11-26 10:15:31.000002;indexserver;hana1.example.com;HXE;90;39003;HXE;192.0.2.50;app1.example.com;4211;51022;qs_logon;CRITICAL;VALIDATE USER;MALLORY;;;;;;;UNSUCCESSFUL;;;;;;;;400123;;;;;;;hdbsql;;;;;;;;;;;;;;"
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, false)
+  - name: selfmanaged_oracle_unified_syslog_0_is_not_claimed_by_vector
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: "<134>1 2026-11-26T18:51:48.840555+00:00 db1.example.com Oracle - - -  Unified Audit[371]: LENGTH: '191' TYPE:\"4\" DBID:\"95182949\" SESID:\"86644\" CLIENTID:\"\" ENTRYID:\"2\" STMTID:\"5\" DBUSER:\"SYS\" CURUSER:\"SYS\" ACTION:\"101\" RETCODE:\"0\" SCHEMA:\"\" OBJNAME:\"\" PDB_GUID:\"607EC3511A391367E0636402000A78D4\" "
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, false)
+  - name: selfmanaged_oracle_unified_syslog_1_is_not_claimed_by_vector
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: "<134>1 2026-11-26T18:51:49.273270+00:00 db1.example.com Oracle - - -  Unified Audit[374]: LENGTH: '202' TYPE:\"4\" DBID:\"95182949\" SESID:\"129735\" CLIENTID:\"\" ENTRYID:\"1\" STMTID:\"1\" DBUSER:\"WL_OWNER\" CURUSER:\"WL_OWNER\" ACTION:\"100\" RETCODE:\"0\" SCHEMA:\"\" OBJNAME:\"\" PDB_GUID:\"607EC3511A391367E0636402000A78D4\" "
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, false)
+  - name: selfmanaged_oracle_unified_syslog_2_is_not_claimed_by_vector
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: "<134>1 2026-11-26T18:51:49.302468+00:00 db1.example.com Oracle - - -  Unified Audit[374]: LENGTH: '219' TYPE:\"4\" DBID:\"95182949\" SESID:\"129735\" CLIENTID:\"\" ENTRYID:\"2\" STMTID:\"5\" DBUSER:\"WL_OWNER\" CURUSER:\"WL_OWNER\" ACTION:\"9\" RETCODE:\"0\" SCHEMA:\"WL_OWNER\" OBJNAME:\"SYS_C008941\" PDB_GUID:\"607EC3511A391367E0636402000A78D4\" "
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, false)
+  - name: selfmanaged_oracle_traditional_syslog_0_is_not_claimed_by_vector
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: "Nov 26 18:50:01 db1.example.com Oracle Audit[8090]: LENGTH : '144' ACTION :[7] CONNECT DATABASE USER:[1] / PRIVILEGE :[6] SYSDBA CLIENT USER:[6] oracle CLIENT TERMINAL:[5] pts/0 STATUS:[1] 0 DBID:[10] 1445466246"
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, false)
+  - name: selfmanaged_oracle_traditional_syslog_1_is_not_claimed_by_vector
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: "Nov 26 18:50:07 db1.example.com Oracle Audit[8123]: LENGTH : '154' ACTION :[7] 'CONNECT' DATABASE USER:[5] 'SCOTT' PRIVILEGE :[0] '' CLIENT USER:[6] 'appsrv' CLIENT TERMINAL:[0] '' STATUS:[4] '1017' DBID:[10] '1445466246'"
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, false)
+  - name: selfmanaged_clickhouse_export_row_0_is_not_claimed_by_vector
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: "{\"hostname\":\"db1.example.com\",\"type\":\"QueryFinish\",\"event_time_microseconds\":1795718557695714,\"query_id\":\"7fc4c1d1-2d5b-469a-aa40-d922e564db45\",\"initial_query_id\":\"7fc4c1d1-2d5b-469a-aa40-d922e564db45\",\"is_initial_query\":1,\"user\":\"default\",\"initial_user\":\"default\",\"address\":\"::ffff:127.0.0.1\",\"port\":33364,\"current_database\":\"default\",\"query\":\"CREATE DATABASE wl;\",\"query_kind\":\"Create\",\"databases\":[\"wl\"],\"tables\":[],\"exception_code\":0,\"exception\":\"\",\"read_rows\":0,\"written_rows\":0,\"result_rows\":0,\"query_duration_ms\":8,\"interface\":1,\"client_hostname\":\"db1.example.com\",\"client_name\":\"ClickHouse client\",\"log_comment\":\"\"}"
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, false)
+  - name: selfmanaged_clickhouse_export_row_1_is_not_claimed_by_vector
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: "{\"hostname\":\"db1.example.com\",\"type\":\"QueryFinish\",\"event_time_microseconds\":1795718557709650,\"query_id\":\"bc6a27a2-07b4-4899-baf7-7381a23981be\",\"initial_query_id\":\"bc6a27a2-07b4-4899-baf7-7381a23981be\",\"is_initial_query\":1,\"user\":\"default\",\"initial_user\":\"default\",\"address\":\"::ffff:127.0.0.1\",\"port\":33364,\"current_database\":\"default\",\"query\":\"CREATE TABLE wl.events (id UInt32, note String) ENGINE = MergeTree ORDER BY id;\",\"query_kind\":\"Create\",\"databases\":[\"wl\"],\"tables\":[\"wl.events\"],\"exception_code\":0,\"exception\":\"\",\"read_rows\":0,\"written_rows\":0,\"result_rows\":0,\"query_duration_ms\":13,\"interface\":1,\"client_hostname\":\"db1.example.com\",\"client_name\":\"ClickHouse client\",\"log_comment\":\"\"}"
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, false)
+  - name: selfmanaged_clickhouse_export_row_2_is_not_claimed_by_vector
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: "{\"hostname\":\"db1.example.com\",\"type\":\"QueryFinish\",\"event_time_microseconds\":1795718557711424,\"query_id\":\"afbfea24-ec6a-44ca-bfa4-4e7c044acaec\",\"initial_query_id\":\"afbfea24-ec6a-44ca-bfa4-4e7c044acaec\",\"is_initial_query\":1,\"user\":\"default\",\"initial_user\":\"default\",\"address\":\"::ffff:127.0.0.1\",\"port\":33364,\"current_database\":\"default\",\"query\":\"CREATE USER qs_app IDENTIFIED\",\"query_kind\":\"Create\",\"databases\":[],\"tables\":[],\"exception_code\":0,\"exception\":\"\",\"read_rows\":0,\"written_rows\":0,\"result_rows\":0,\"query_duration_ms\":0,\"interface\":1,\"client_hostname\":\"db1.example.com\",\"client_name\":\"ClickHouse client\",\"log_comment\":\"\"}"
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, false)
+  - name: selfmanaged_mssql_export_row_0_is_not_claimed_by_vector
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: "{\"event_time\":\"2026-11-26T18:32:52.4505386\",\"sequence_number\":1,\"action_id\":\"AUSC\",\"succeeded\":true,\"permission_bitmask\":\"AAAAAAAAAAAAAAAAAAAAAA==\",\"is_column_permission\":false,\"session_id\":51,\"server_principal_id\":1,\"database_principal_id\":0,\"target_server_principal_id\":0,\"target_database_principal_id\":0,\"object_id\":0,\"class_type\":\"A \",\"session_server_principal_name\":\"sa\",\"server_principal_name\":\"sa\",\"server_principal_sid\":\"AQ==\",\"database_principal_name\":\"\",\"target_server_principal_name\":\"\",\"target_database_principal_name\":\"\",\"server_instance_name\":\"db1.example.com\",\"database_name\":\"\",\"schema_name\":\"\",\"object_name\":\"\",\"statement\":\"\",\"additional_information\":\"<action_info xmlns=\\\"http:\\/\\/schemas.microsoft.com\\/sqlserver\\/2008\\/sqlaudit_data\\\"><session><![CDATA[qs_audit$$A]]><\\/session><action>event enabled<\\/action><startup_type>manual<\\/startup_type><object><![CDATA[audit_event]]><\\/object><\\/action_info>\",\"file_name\":\"\\/var\\/opt\\/mssql\\/audit\\/qs_audit_94576786-3AE9-43D2-AF8F-CE3F0FB58EF3_0_134401915724460000.sqlaudit\",\"audit_file_offset\":16384,\"user_defined_event_id\":0,\"user_defined_information\":\"\",\"audit_schema_version\":1,\"sequence_group_id\":\"AAAAAAAAAAAAAAAAAAAAAA==\",\"transaction_id\":0,\"client_ip\":\"192.0.2.20\",\"application_name\":\"SQLCMD\",\"duration_milliseconds\":0,\"response_rows\":0,\"affected_rows\":0,\"connection_id\":\"D6DB93F0-6A55-4E81-8B7A-F1DA0A3D3473\",\"data_sensitivity_information\":\"\",\"host_name\":\"db1.example.com\",\"session_context\":\"\",\"client_tls_version\":0,\"client_tls_version_name\":\"\",\"database_transaction_id\":0,\"ledger_start_sequence_number\":0,\"external_policy_permissions_checked\":\"\",\"obo_middle_tier_app_id\":\"\",\"is_local_secondary_replica\":false,\"action_name\":\"AUDIT SESSION CHANGED\"}"
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, false)
+  - name: selfmanaged_mssql_export_row_1_is_not_claimed_by_vector
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: "{\"event_time\":\"2026-11-26T18:32:53.2188067\",\"sequence_number\":1,\"action_id\":\"APRL\",\"succeeded\":true,\"permission_bitmask\":\"AAAAAAAAAAAAAAAAAAAAAA==\",\"is_column_permission\":false,\"session_id\":51,\"server_principal_id\":1,\"database_principal_id\":1,\"target_server_principal_id\":262,\"target_database_principal_id\":5,\"object_id\":16387,\"class_type\":\"RL\",\"session_server_principal_name\":\"sa\",\"server_principal_name\":\"sa\",\"server_principal_sid\":\"AQ==\",\"database_principal_name\":\"dbo\",\"target_server_principal_name\":\"qs_app\",\"target_server_principal_sid\":\"eQBxBcksnEyj0SCF2EVY8Q==\",\"target_database_principal_name\":\"qs_app\",\"server_instance_name\":\"db1.example.com\",\"database_name\":\"qs_wl\",\"schema_name\":\"\",\"object_name\":\"db_ddladmin\",\"statement\":\"ALTER ROLE db_ddladmin ADD MEMBER qs_app;\\n\",\"additional_information\":\"\",\"file_name\":\"\\/var\\/opt\\/mssql\\/audit\\/qs_audit_94576786-3AE9-43D2-AF8F-CE3F0FB58EF3_0_134401915724460000.sqlaudit\",\"audit_file_offset\":16384,\"user_defined_event_id\":0,\"user_defined_information\":\"\",\"audit_schema_version\":1,\"sequence_group_id\":\"CEx8pSKms0ONU5G2vuBKaw==\",\"transaction_id\":6578,\"client_ip\":\"192.0.2.20\",\"application_name\":\"SQLCMD\",\"duration_milliseconds\":0,\"response_rows\":0,\"affected_rows\":0,\"connection_id\":\"305243A8-CBB3-43DF-98E4-9A43F682932C\",\"data_sensitivity_information\":\"\",\"host_name\":\"admin-host\",\"session_context\":\"\",\"client_tls_version\":771,\"client_tls_version_name\":\"1.2\",\"database_transaction_id\":0,\"ledger_start_sequence_number\":0,\"external_policy_permissions_checked\":\"\",\"obo_middle_tier_app_id\":\"\",\"is_local_secondary_replica\":false,\"action_name\":\"ADD MEMBER\"}"
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, false)
+  - name: selfmanaged_mssql_export_row_2_is_not_claimed_by_vector
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: "{\"event_time\":\"2026-11-26T18:32:53.2188067\",\"sequence_number\":1,\"action_id\":\"APRL\",\"succeeded\":true,\"permission_bitmask\":\"AAAAAAAAAAAAAAAAAAAAAA==\",\"is_column_permission\":false,\"session_id\":51,\"server_principal_id\":1,\"database_principal_id\":1,\"target_server_principal_id\":262,\"target_database_principal_id\":5,\"object_id\":16391,\"class_type\":\"RL\",\"session_server_principal_name\":\"sa\",\"server_principal_name\":\"sa\",\"server_principal_sid\":\"AQ==\",\"database_principal_name\":\"dbo\",\"target_server_principal_name\":\"qs_app\",\"target_server_principal_sid\":\"eQBxBcksnEyj0SCF2EVY8Q==\",\"target_database_principal_name\":\"qs_app\",\"server_instance_name\":\"db1.example.com\",\"database_name\":\"qs_wl\",\"schema_name\":\"\",\"object_name\":\"db_datawriter\",\"statement\":\"ALTER ROLE db_datawriter ADD MEMBER qs_app;\\n\",\"additional_information\":\"\",\"file_name\":\"\\/var\\/opt\\/mssql\\/audit\\/qs_audit_94576786-3AE9-43D2-AF8F-CE3F0FB58EF3_0_134401915724460000.sqlaudit\",\"audit_file_offset\":16384,\"user_defined_event_id\":0,\"user_defined_information\":\"\",\"audit_schema_version\":1,\"sequence_group_id\":\"F+6KK1B3rE2dBtDi23tN4Q==\",\"transaction_id\":6571,\"client_ip\":\"192.0.2.20\",\"application_name\":\"SQLCMD\",\"duration_milliseconds\":0,\"response_rows\":0,\"affected_rows\":0,\"connection_id\":\"305243A8-CBB3-43DF-98E4-9A43F682932C\",\"data_sensitivity_information\":\"\",\"host_name\":\"admin-host\",\"session_context\":\"\",\"client_tls_version\":771,\"client_tls_version_name\":\"1.2\",\"database_transaction_id\":0,\"ledger_start_sequence_number\":0,\"external_policy_permissions_checked\":\"\",\"obo_middle_tier_app_id\":\"\",\"is_local_secondary_replica\":false,\"action_name\":\"ADD MEMBER\"}"
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, false)
+  - name: selfmanaged_oracle_export_row_0_is_not_claimed_by_vector
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: "{\"EVENT_TIMESTAMP_UTC\":\"2026-11-26T18:51:48.839496\",\"AUDIT_TYPE\":\"Standard\",\"SESSIONID\":16501297027343274612,\"ENTRY_ID\":2,\"STATEMENT_ID\":5,\"DBID\":95182949,\"INSTANCE_ID\":1,\"DB_UNIQUE_NAME\":\"FREE\",\"DBUSERNAME\":\"SYS\",\"CURRENT_USER\":\"SYS\",\"OS_USERNAME\":\"oracle\",\"USERHOST\":\"db1.example.com\",\"CLIENT_PROGRAM_NAME\":\"sqlplus@db1.example.com (TNS V1-V3)\",\"AUTHENTICATION_TYPE\":\"(TYPE=(DATABASE));(CLIENT ADDRESS=((PROTOCOL=tcp)(HOST=127.0.0.1)(PORT=32904)));\",\"ACTION_NAME\":\"LOGOFF\",\"RETURN_CODE\":0,\"UNIFIED_AUDIT_POLICIES\":\"QS_LOGON_OK_POL\",\"SYSTEM_PRIVILEGE_USED\":\"SYSDBA\",\"OS_PROCESS\":\"371\",\"SCN\":2309899,\"CON_NAME\":\"FREEPDB1\"}"
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, false)
+  - name: selfmanaged_oracle_export_row_1_is_not_claimed_by_vector
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: "{\"EVENT_TIMESTAMP_UTC\":\"2026-11-26T18:51:49.268903\",\"AUDIT_TYPE\":\"Standard\",\"SESSIONID\":16501298899949058759,\"ENTRY_ID\":1,\"STATEMENT_ID\":1,\"DBID\":95182949,\"INSTANCE_ID\":1,\"DB_UNIQUE_NAME\":\"FREE\",\"DBUSERNAME\":\"WL_OWNER\",\"CURRENT_USER\":\"WL_OWNER\",\"OS_USERNAME\":\"oracle\",\"USERHOST\":\"wl-client\",\"CLIENT_PROGRAM_NAME\":\"sqlplus@wl-client (TNS V1-V3)\",\"AUTHENTICATION_TYPE\":\"(TYPE=(DATABASE));(CLIENT ADDRESS=((PROTOCOL=tcp)(HOST=192.0.2.20)(PORT=42920)));\",\"ACTION_NAME\":\"LOGON\",\"RETURN_CODE\":0,\"UNIFIED_AUDIT_POLICIES\":\"QS_LOGON_OK_POL\",\"SYSTEM_PRIVILEGE_USED\":\"CREATE SESSION\",\"OS_PROCESS\":\"374\",\"SCN\":2309902,\"CON_NAME\":\"FREEPDB1\"}"
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, false)
+  - name: selfmanaged_oracle_export_row_2_is_not_claimed_by_vector
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: "{\"EVENT_TIMESTAMP_UTC\":\"2026-11-26T18:51:49.299621\",\"AUDIT_TYPE\":\"Standard\",\"SESSIONID\":16501298899949058759,\"ENTRY_ID\":2,\"STATEMENT_ID\":5,\"DBID\":95182949,\"INSTANCE_ID\":1,\"DB_UNIQUE_NAME\":\"FREE\",\"DBUSERNAME\":\"WL_OWNER\",\"CURRENT_USER\":\"WL_OWNER\",\"OS_USERNAME\":\"oracle\",\"USERHOST\":\"wl-client\",\"CLIENT_PROGRAM_NAME\":\"sqlplus@wl-client (TNS V1-V3)\",\"AUTHENTICATION_TYPE\":\"(TYPE=(DATABASE));(CLIENT ADDRESS=((PROTOCOL=tcp)(HOST=192.0.2.20)(PORT=42920)));\",\"ACTION_NAME\":\"CREATE INDEX\",\"RETURN_CODE\":0,\"OBJECT_SCHEMA\":\"WL_OWNER\",\"OBJECT_NAME\":\"SYS_C008941\",\"SQL_TEXT\":\"CREATE UNIQUE INDEX \\\"WL_OWNER\\\".\\\"SYS_C008941\\\" on \\\"WL_OWNER\\\".\\\"WL_EVENTS\\\"(\\\"ID\\\") NOPARALLEL\\u0000\",\"UNIFIED_AUDIT_POLICIES\":\"QS_DDL_POL\",\"OS_PROCESS\":\"374\",\"SCN\":2309908,\"CON_NAME\":\"FREEPDB1\"}"
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, false)
+  - name: selfmanaged_postgres_syslog_is_not_claimed_by_vector
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: "<134>1 2026-11-26T15:44:12+03:00 pghost postgres 1 - - 2026-11-26 15:25:10 UTC:127.0.0.1(51234):qs_app@wldb:[4242]:LOG:  AUDIT: SESSION,7,1,WRITE,INSERT,TABLE,public.wl_events,\"INSERT INTO wl_events(a,b) VALUES ('x', 1)\",<not logged>"
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, false)
+  - name: selfmanaged_postgres_file_line_is_not_claimed_by_vector
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: "2026-11-26 15:25:10 UTC:127.0.0.1(51234):qs_app@wldb:[4242]:LOG:  AUDIT: SESSION,7,1,WRITE,INSERT,TABLE,public.wl_events,\"INSERT INTO wl_events(a,b) VALUES ('x', 1)\",<not logged>"
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, false)

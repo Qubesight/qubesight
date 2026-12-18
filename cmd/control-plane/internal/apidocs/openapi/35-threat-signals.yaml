@@ -1,0 +1,312 @@
+tags:
+  - name: Threat Analysis — signals and rules
+    description: |
+      Signals produced by Threat Analysis from SQL templates and who ran them (`qs_template_entities`: user = `db_user`,
+      program = `source_program`, or `program` when empty).
+
+      - `new_template`: a user or program ran a template for the first time after its baseline formed (seen for at least 7 days,
+        at least 3 templates). No model is involved (since 2.0.80). Severity comes from what the template does: privilege or account
+        changes, permanent drops, TRUNCATE, unconditional mass UPDATE/DELETE, OS commands and file access, timing functions, server
+        settings and audit disabling are high; schema changes, data writes, bulk transfer and system-catalog / privilege discovery are
+        medium; other queries are low. An entity that ran 20 or more new templates in the 30 days before is capped at low, 10–19
+        lowers the severity by one level (new templates are its normal behaviour); system and service accounts are capped at low.
+        `distance` is the text distance (ClickHouse `ngramDistance`) to the closest known template of the same entity
+        (`nearest_template`); below 0.10 (a near-identical template) and session commands (SET, USE, bare BEGIN/END, DESC, EXPLAIN,
+        ALTER SESSION, version reads) are `info`, which lists only when asked for (`severity=info`) but is counted.
+      - `rule`: a template matched a catalog rule. Built-in rules are the pattern detectors of the Security dashboard (same
+        conditions) and the database-audit-disabling patterns. Admins add custom RE2 rules applied to the SQL text. A rule hit
+        produces one signal per user and per program that ran the template.
+
+      Detection covers all history, a bounded batch per cycle; a signal keeps its first detection time. Lists and rule hit
+      counts default to the last 30 days (`days=0` = all). Licensed capability `analytics`. Reads: admin, analyst, dba, auditor.
+      Rule changes: admin only, written to the self-audit trail (`threat_rule_created`, `threat_rule_updated`, `threat_rule_deleted`).
+paths:
+  /api/v1/analysis/signals:
+    get:
+      tags: [Threat Analysis — signals and rules]
+      operationId: analysisSignals
+      summary: List threat signals
+      parameters:
+        - {name: kind, in: query, schema: {type: string, enum: [new_template, rule]}}
+        - {name: severity, in: query, description: 'Without it, `info` signals are left out of the list.', schema: {type: string, enum: [info, low, medium, high]}}
+        - {name: entity_kind, in: query, schema: {type: string, enum: [user, program]}}
+        - {name: entity, in: query, description: Case-insensitive substring of the user or program., schema: {type: string}}
+        - {name: rule, in: query, schema: {type: string}}
+        - {name: days, in: query, description: 'Signals last seen in the last N days (default 30, at most 365). There is no all-time window: 0 and values over 365 mean 365; for older data give `from`/`to`.', schema: {type: integer, minimum: 0, maximum: 3650}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 200}}
+        - {name: offset, in: query, description: Paging offset into the ordered list., schema: {type: integer, minimum: 0, default: 0}}
+        - {name: hours, in: query, description: 'Dashboard window (24, 168, 720, 8760; the former 0 = all means 8760), as on Dashboards → Security. With `hours` or `from`/`to`, a new-behaviour signal counts when it was FIRST seen inside the window and a rule hit when its activity overlaps the window; `days` is then ignored.', schema: {type: string}}
+        - {name: from, in: query, description: Custom window start (ISO 8601, UTC without a zone)., schema: {type: string}}
+        - {name: to, in: query, description: Custom window end., schema: {type: string}}
+        - {name: summary, in: query, description: '`1`: only `by_kind` and `total` (dashboard cards).', schema: {type: string, enum: ['1']}}
+      responses:
+        '200':
+          description: Signals (highest severity first, then most recent), the number of signals per severity, per kind (`by_kind`, without `info` unless `severity` is given) and their total.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  days: {type: integer}
+                  limit: {type: integer}
+                  offset: {type: integer}
+                  total: {type: integer}
+                  by_kind:
+                    type: object
+                    additionalProperties: {type: integer}
+                  counts:
+                    type: object
+                    additionalProperties: {type: integer}
+                  signals:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ThreatSignal'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/analysis/rules:
+    get:
+      tags: [Threat Analysis — signals and rules]
+      operationId: analysisRules
+      summary: Rule catalog with hit counts
+      parameters:
+        - {name: days, in: query, description: 'Window of the hit counts (0 = all, default).', schema: {type: integer, minimum: 0, maximum: 3650}}
+      responses:
+        '200':
+          description: Built-in and custom rules.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rules:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ThreatRule'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Threat Analysis — signals and rules]
+      operationId: analysisRuleCreate
+      summary: Add a custom rule (admin)
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ThreatRuleInput'
+      responses:
+        '201':
+          description: The rule.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ThreatRule'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/analysis/feedback:
+    get:
+      tags: [Threat Analysis — signals and rules]
+      operationId: analysisFeedbackList
+      summary: List signals marked as false positives
+      description: "Newest first. Reads: admin, analyst, dba, auditor."
+      responses:
+        '200':
+          description: False-positive exceptions.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  feedback:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SignalFeedback'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Threat Analysis — signals and rules]
+      operationId: analysisFeedbackCreate
+      summary: Mark a signal as a false positive
+      description: |
+        The same signal is no longer counted or listed (exact match, the model is not retrained): kind + rule + SQL template, and with
+        `scope=entity` (default) the same user or program, with `scope=all` any user. A slightly different template is still evaluated.
+        With `kind=detector` the matching hits of a security dashboard detection category (XSS, SQL injection, schema tampering …) are
+        moved out of the hit table at once (`hits_moved`) and new matching hits are not counted; undoing restores them.
+        Marking the same signal again updates the note. Admin and analyst; written to the self-audit trail (`threat_signal_false_positive`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, template_hash]
+              properties:
+                kind: {type: string, enum: [new_template, rule, detector]}
+                rule_id: {type: string, description: 'Required for `rule` (rule id) and `detector` (detection key, e.g. `xss`; SQL pattern detections only).'}
+                entity_kind: {type: string, enum: [user, program]}
+                entity: {type: string}
+                template_hash: {type: string, description: 'The signal''s `template_hash`, or for `detector` the event''s `query_hash` (ClickHouse normalizedQueryHash), decimal.'}
+                template: {type: string, description: The template text, kept for the list.}
+                scope: {type: string, enum: [entity, all], default: entity}
+                note: {type: string, maxLength: 1000}
+      responses:
+        '201':
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignalFeedback'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/analysis/feedback/{id}:
+    delete:
+      tags: [Threat Analysis — signals and rules]
+      operationId: analysisFeedbackDelete
+      summary: Undo a false-positive mark
+      description: The signal is counted and listed again at once. Admin and analyst; audited (`threat_signal_false_positive_removed`).
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+      responses:
+        '200':
+          description: Removed.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/analysis/rules/{id}:
+    put:
+      tags: [Threat Analysis — signals and rules]
+      operationId: analysisRuleUpdate
+      summary: Change a rule (admin)
+      description: |
+        Built-in rules: only `enabled` changes. Custom rules: name, description, pattern, severity and `enabled`; a changed pattern or
+        severity deletes the rule's signals so the next cycle recomputes them.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ThreatRuleInput'
+      responses:
+        '200':
+          description: The rule.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ThreatRule'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Threat Analysis — signals and rules]
+      operationId: analysisRuleDelete
+      summary: Delete a custom rule and its signals (admin)
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Deleted.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+components:
+  schemas:
+    SignalFeedback:
+      type: object
+      properties:
+        id: {type: integer}
+        kind: {type: string, enum: [new_template, rule, detector]}
+        rule_id: {type: string}
+        rule_name: {type: string}
+        hits_moved: {type: integer, description: Only in the create response for `detector`.}
+        entity_kind: {type: string, description: Empty for "everyone".}
+        entity: {type: string, description: Empty for "everyone".}
+        template_hash: {type: string}
+        template: {type: string}
+        note: {type: string}
+        created_at: {type: string, format: date-time}
+        created_by: {type: string}
+    ThreatSignal:
+      type: object
+      properties:
+        kind: {type: string, enum: [new_template, rule, detector]}
+        rule_id: {type: string}
+        rule_name: {type: string}
+        hits_moved: {type: integer, description: Only in the create response for `detector`.}
+        entity_kind: {type: string, enum: [user, program]}
+        entity: {type: string}
+        template_hash: {type: string, description: UInt64 as decimal text.}
+        template: {type: string}
+        sample_sql: {type: string}
+        verb: {type: string}
+        assets: {type: array, items: {type: string}}
+        severity: {type: string, enum: [info, low, medium, high]}
+        score: {type: number}
+        distance: {type: number}
+        nearest_template: {type: string}
+        first_seen: {type: string, format: date-time}
+        last_seen: {type: string, format: date-time}
+        events: {type: integer}
+        detected_at: {type: string, format: date-time}
+    ThreatRule:
+      type: object
+      properties:
+        id: {type: string}
+        builtin: {type: boolean}
+        name: {type: string}
+        description: {type: string}
+        pattern: {type: string, description: Custom rules only.}
+        severity: {type: string, enum: [low, medium, high]}
+        basis: {type: string, enum: [pattern, audit, custom]}
+        enabled: {type: boolean}
+        hits: {type: integer}
+        updated_at: {type: string, format: date-time}
+        updated_by: {type: string}
+    ThreatRuleInput:
+      type: object
+      properties:
+        name: {type: string, maxLength: 120}
+        description: {type: string, maxLength: 1000}
+        pattern: {type: string, maxLength: 2000, description: RE2 regular expression applied to the SQL text.}
+        severity: {type: string, enum: [low, medium, high]}
+        enabled: {type: boolean}

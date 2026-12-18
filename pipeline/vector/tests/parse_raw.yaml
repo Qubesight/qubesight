@@ -1,0 +1,1243 @@
+# Unit tests of the parse_raw transform (Vector's own test framework). Run with: scripts/vector-test.sh
+# Vector version used: timberio/vector:0.64.0-alpine (same as docker-compose.yml). This file contains only `tests:`; the transform comes from pipeline/vector/vector.yaml.
+# NOTE: in the Vector configuration a $ sign starts environment variable interpolation; a real $ in the texts is written here as $$.
+tests:
+
+  # Real live load (Guardium -> SNMP -> listener): the event time is the listener's qsTimeUtc; SQL_LANG -> DB_SQL; the 4th field of the LEEF header (11.0) is not the severity;
+  # SQL is the last field.
+  - name: leef_real_guardium_payload
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|11.0|Log full details|qsSenderIP=192.0.2.8|qsTimeSource=devtime|qsTimeUtc=2026-10-19 12:28:38|qsTimeOffsetMin=180|qsEventKind=event|ruleID=20000|ruleDesc=Log full details|severity=INFO|devTime=2026-10-19 15:28:38|serverType=MONGODB|classification=|category=|dbProtocolVersion=1|usrName=|sourceProgram=MONGODB COMPASS|start=1792409476463|dbUser=NO_AUTH|dst=192.0.2.128|dstPort=27017|src=192.0.2.10|srcPort=57440|protocol=TCP|type=SQL_LANG|violationID=0|error=|sql=admin.$$cmd.hello({'hello':1,'$$db':'admin'})
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, true)
+              assert_eq!(.client_ip, "192.0.2.10")
+              assert_eq!(.client_port, "57440")
+              assert_eq!(.server_ip, "192.0.2.128")
+              assert_eq!(.server_port, "27017")
+              assert_eq!(.db_user, "NO_AUTH")
+              assert_eq!(.log_source, "MONGODB")
+              assert_eq!(.server_type, "MONGODB")
+              assert_eq!(.source_program, "MONGODB COMPASS")
+              assert_eq!(.rule_id, "20000")
+              assert_eq!(.rule_description, "Log full details")
+              assert_eq!(.severity, "INFO")
+              assert_eq!(.violation_id, "0")
+              assert_eq!(.request_type, "DB_SQL")
+              assert_eq!(.sender_ip, "192.0.2.8")
+              assert_eq!(.session_start_mills, "1792409476463")
+              assert_eq!(.network_protocol, "TCP")
+              assert_eq!(.db_protocol_version, "1")
+              assert_eq!(.event_time, "2026-10-19 12:28:38")
+              assert_eq!(.sql_timestamp, "2026-10-19 12:28:38")
+              assert_eq!(.vendor, "IBM")
+              assert_eq!(.product, "Guardium")
+              assert_eq!(.version, "1.0")
+              assert_eq!(.sql_query, "admin.$$cmd.hello({'hello':1,'$$db':'admin'})")
+
+  # The | characters inside SQL (|| concatenation, bitwise OR) do not split the fields; previously all fields disappeared (client_ip=127.0.0.1,
+  # db_user=unknown, sql empty).
+  - name: leef_pipes_inside_sql_keep_every_field
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|11.0|x|ruleID=20000|severity=INFO|devTimeUtc=2026-10-19 12:28:38|dbUser=SCOTT|dst=10.2.2.2|dstPort=1521|src=10.1.1.1|srcPort=5555|type=SQL_LANG|violationID=0|error=|sql=SELECT first || ' ' || last AS n FROM people WHERE flags | 4 = 4
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.client_ip, "10.1.1.1")
+              assert_eq!(.server_ip, "10.2.2.2")
+              assert_eq!(.server_port, "1521")
+              assert_eq!(.db_user, "SCOTT")
+              assert_eq!(.rule_id, "20000")
+              assert_eq!(.sql_query, "SELECT first || ' ' || last AS n FROM people WHERE flags | 4 = 4")
+
+  - name: leef_quotes_backslashes_and_equals_stay_verbatim
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|11.0|x|dbUser=U|src=10.1.1.1|error=|sql=SELECT "Col A" FROM "T" WHERE p = 'C:\temp\file.txt' AND a=1
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.db_user, "U")
+              assert_eq!(.client_ip, "10.1.1.1")
+              assert_eq!(.sql_query, "SELECT \"Col A\" FROM \"T\" WHERE p = 'C:\\temp\\file.txt' AND a=1")
+
+  # The user's JSON template: dest_ip/dest_port are reduced to the server columns, the product name to 'Guardium' (which marks live rows,
+  # product='Guardium'), and the millisecond inside session_start goes to session_start_mills.
+  - name: json_template_maps_to_the_same_columns
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            {"time":"2026-10-19 14:48:08","rule_id":"20000","rule_description":"Log full details","severity":"INFO","client_ip":"192.0.2.10","client_port":"57440","app_user_name":"","source_program":"MONGODB COMPASS","dest_ip":"192.0.2.128","dest_port":"27017","db_user":"NO_AUTH","vendor":"IBM","product":"Guardium Data Protection","version":"12.3","server_type":"MONGODB","db_protocol":"MongoDB","db_protocol_version":"1","session_start":"1792409476463","request_type":"SQL_LANG","classification":"","category":"","network_protocol":"TCP","violation_id":"0","error":"","sql_query":"SELECT 1"}
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, true)
+              assert_eq!(.client_ip, "192.0.2.10")
+              assert_eq!(.server_ip, "192.0.2.128")
+              assert_eq!(.server_port, "27017")
+              assert_eq!(.db_user, "NO_AUTH")
+              assert_eq!(.log_source, "MONGODB")
+              assert_eq!(.db_protocol, "MongoDB")
+              assert_eq!(.rule_id, "20000")
+              assert_eq!(.violation_id, "0")
+              assert_eq!(.request_type, "DB_SQL")
+              assert_eq!(.network_protocol, "TCP")
+              assert_eq!(.sql_query, "SELECT 1")
+              assert_eq!(.event_time, "2026-10-19 14:48:08")
+              assert_eq!(.vendor, "IBM")
+              assert_eq!(.product, "Guardium")
+              assert_eq!(.version, "12.3")
+              assert_eq!(.session_start, "")
+              assert_eq!(.session_start_mills, "1792409476463")
+
+  # Guardium prints the value without escaping: a double quote in the SQL breaks strict JSON; previously all fields disappeared.
+  - name: json_template_double_quotes_in_sql_are_recovered
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            {"time":"2026-10-19 14:48:08","client_ip":"10.1.1.1","db_user":"U","error":"","sql_query":"SELECT "Col A", "b" FROM "T" WHERE n = "x""}
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, true)
+              assert_eq!(.client_ip, "10.1.1.1")
+              assert_eq!(.db_user, "U")
+              assert_eq!(.sql_query, "SELECT \"Col A\", \"b\" FROM \"T\" WHERE n = \"x\"")
+
+  # A backslash printed without escaping (\t, \f) must not be read as a valid JSON escape and silently changed (tab/form feed).
+  - name: json_template_backslash_is_not_an_escape
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            {"time":"2026-10-19 14:48:08","client_ip":"10.1.1.1","error":"","sql_query":"SELECT * FROM t WHERE path = 'C:\temp\file.txt'"}
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.client_ip, "10.1.1.1")
+              assert_eq!(.sql_query, "SELECT * FROM t WHERE path = 'C:\\temp\\file.txt'")
+
+  # A JSON containing a number/nested object is not template output: it is parsed strictly.
+  - name: json_with_non_string_members_is_parsed_strictly
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            {"client_ip":"1.2.3.4","count":5,"nested":{"a":"b"},"db_user":"U"}
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, true)
+              assert_eq!(.client_ip, "1.2.3.4")
+              assert_eq!(.db_user, "U")
+
+  # JSON of another product (no known column key): the built-in reader does not recognise it, the line goes to the queue (previously a Guardium/unknown/127.0.0.1 event was written).
+  - name: foreign_json_without_known_keys_is_not_parsed
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            <134>1 2026-11-10T18:16:00Z dwh01 pgshipper - - - {"timestamp":"2026-11-10T18:16:00Z","username":"report_ro","remote_addr":"10.9.9.9","database":"dwh","statement":"SELECT count(*) FROM sales","application":"metabase"}
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, false)
+
+  # If a numeric member is also present in the same format (strict parsing path), it is still not recognised.
+  - name: foreign_strict_json_without_known_keys_is_not_parsed
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            {"timestamp":"2026-11-10T18:16:00Z","username":"report_ro","rows":5,"statement":"SELECT 1"}
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, false)
+
+  # The {...} in a Mongo command text does not count as JSON (there is no single "key":" boundary).
+  - name: brace_text_that_is_not_json_is_not_parsed
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            admin.$$cmd.hello({'hello':1})
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, false)
+              assert_eq!(.client_ip, "127.0.0.1")
+              assert_eq!(.db_user, "unknown")
+
+  - name: plain_text_is_not_parsed
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            hello world
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, false)
+
+  - name: syslog_prefix_before_leef
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            <134>Oct 19 15:28:38 collector LEEF:1.0|IBM|Guardium|11.0|x|dbUser=U|src=10.1.1.1|error=|sql=SELECT 1
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, true)
+              assert_eq!(.db_user, "U")
+              assert_eq!(.client_ip, "10.1.1.1")
+              assert_eq!(.sql_query, "SELECT 1")
+
+  - name: leef_header_severity_only_when_it_looks_like_a_severity
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|HIGH|x|dbUser=U|sql=SELECT 1
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.severity, "HIGH")
+
+  - name: leef_header_version_is_not_a_severity
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|11.0|x|dbUser=U|sql=SELECT 1
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.severity, "")
+
+  - name: time_keys_are_interchangeable
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|11.0|x|SQLTimestamp=2026-10-19 10:20:30|dbUser=U|sql=SELECT 1
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.event_time, "2026-10-19 10:20:30")
+              assert_eq!(.time, "2026-10-19 10:20:30")
+
+  # All 60 alert variables in the document, with the key name in the form Guardium writes it (ClientIP, AppEventType, SQLString...), land in the right column; none lands in extra_fields (SQL is the last field).
+  - name: every_documented_alert_variable_lands_in_its_column
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|12.0|evt|analyzedClientIP=10.9.9.9|AppEventType=LOGIN|AppUserName=appuser1|AuthorizationCode=AUTH77|BindVarVal=b1,b2|category=CAT-X|CICSUser=CICSU|classification=CLASS-X|ClientAcctng=ACCT1|ClientApplname=APPL1|clientHostname=cli.example|clientIP=10.1.1.1|clientPort=5555|ClientWrkstn=WRK1|compressed_uid_chain=uidc|ConstructID=1234|CurrentDBUser=CURU|DBName=SALES|DBProtocol=TDS|DBProtocolVersion=7.4|DBUser=SCOTT|EndUser=ENDU|EventDate=2026-10-19|EventValueNum=42|EventValueStr=evs|IMSPartArea=AREA1|lastError=ORA-00942: table or view does not exist|netProtocol=IPC|Object=EMP,DEPT|objectType=TABLE|OSUser=oracle|Program=PGM1|ProcessID=99887|receiptTime=2026-10-19 10:20:30|receiptTimeMills=1792405230123|RecordsAffected=17|requestType=DB_SQL|ResponseLength=2048|ReturnedDataCount=5|ruleDescription=Sensitive table access|ruleID=20001|SenderIP=10.5.5.5|serverHostname=db.example|serverIP=10.2.2.2|serverPort=1521|serverType=ORACLE|serviceName=ORCLPDB1|SessionID=S-555|sessionStart=2026-10-19 09:00:00|sessionStartMills=1792400400000|severity=HIGH|SourceProgram=sqlplus.exe|SQLNoValue=SELECT * FROM emp WHERE id = ?|Subject=Guardium Alert HIGH|succeeded=1|uid_chain=a>b>c|UnitOfWork=UOW1|Verb=SELECT|violationID=4711|SQLString=SELECT * FROM emp WHERE id = 7
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.analyzed_client_ip, "10.9.9.9")
+              assert_eq!(.app_event_type, "LOGIN")
+              assert_eq!(.app_user_name, "appuser1")
+              assert_eq!(.authorization_code, "AUTH77")
+              assert_eq!(.bind_var_val, "b1,b2")
+              assert_eq!(.category, "CAT-X")
+              assert_eq!(.cics_user, "CICSU")
+              assert_eq!(.classification, "CLASS-X")
+              assert_eq!(.client_acctng, "ACCT1")
+              assert_eq!(.client_applname, "APPL1")
+              assert_eq!(.client_hostname, "cli.example")
+              assert_eq!(.client_ip, "10.1.1.1")
+              assert_eq!(.client_port, "5555")
+              assert_eq!(.client_wrkstn, "WRK1")
+              assert_eq!(.compressed_uid_chain, "uidc")
+              assert_eq!(.construct_id, "1234")
+              assert_eq!(.current_db_user, "CURU")
+              assert_eq!(.db_name, "SALES")
+              assert_eq!(.db_protocol, "TDS")
+              assert_eq!(.db_protocol_version, "7.4")
+              assert_eq!(.db_user, "SCOTT")
+              assert_eq!(.end_user, "ENDU")
+              assert_eq!(.error, "ORA-00942: table or view does not exist")
+              assert_eq!(.event_date, "2026-10-19")
+              assert_eq!(.event_value_num, "42")
+              assert_eq!(.event_value_str, "evs")
+              assert_eq!(.ims_part_area, "AREA1")
+              assert_eq!(.network_protocol, "IPC")
+              assert_eq!(.object_type, "TABLE")
+              assert_eq!(.objects, "EMP,DEPT")
+              assert_eq!(.os_user, "oracle")
+              assert_eq!(.process_id, "99887")
+              assert_eq!(.program, "PGM1")
+              assert_eq!(.records_affected, "17")
+              assert_eq!(.request_type, "DB_SQL")
+              assert_eq!(.response_length, "2048")
+              assert_eq!(.returned_data_count, "5")
+              assert_eq!(.rule_description, "Sensitive table access")
+              assert_eq!(.rule_id, "20001")
+              assert_eq!(.sender_ip, "10.5.5.5")
+              assert_eq!(.server_hostname, "db.example")
+              assert_eq!(.server_ip, "10.2.2.2")
+              assert_eq!(.server_port, "1521")
+              assert_eq!(.server_type, "ORACLE")
+              assert_eq!(.service_name, "ORCLPDB1")
+              assert_eq!(.session_id, "S-555")
+              assert_eq!(.session_start, "2026-10-19 09:00:00")
+              assert_eq!(.session_start_mills, "1792400400000")
+              assert_eq!(.severity, "HIGH")
+              assert_eq!(.source_program, "sqlplus.exe")
+              assert_eq!(.sql_no_value, "SELECT * FROM emp WHERE id = ?")
+              assert_eq!(.sql_query, "SELECT * FROM emp WHERE id = 7")
+              assert_eq!(.subject_tag, "Guardium Alert HIGH")
+              assert_eq!(.succeeded, "1")
+              assert_eq!(.time, "2026-10-19 10:20:30")
+              assert_eq!(.time_mills, "1792405230123")
+              assert_eq!(parse_json!(.extra_fields), {"receipttimemills": "1792405230123"})
+              assert_eq!(.uid_chain, "a>b>c")
+              assert_eq!(.unit_of_work, "UOW1")
+              assert_eq!(.verb, "SELECT")
+              assert_eq!(.violation_id, "4711")
+              assert_eq!(.event_time, "2026-10-19 10:20:30")
+
+  # Key spelling is free: CLIENT_IP = clientIP = client_ip.
+  - name: alert_variables_with_upper_snake_keys
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|12.0|evt|ANALYZED_CLIENT_IP=10.9.9.9|APP_EVENT_TYPE=LOGIN|APP_USER_NAME=appuser1|AUTHORIZATION_CODE=AUTH77|BIND_VAR_VAL=b1,b2|CATEGORY=CAT-X|CICSUSER=CICSU|CLASSIFICATION=CLASS-X|CLIENT_ACCTNG=ACCT1|CLIENT_APPLNAME=APPL1|CLIENT_HOSTNAME=cli.example|CLIENT_IP=10.1.1.1|CLIENT_PORT=5555|CLIENT_WRKSTN=WRK1|COMPRESSED_UID_CHAIN=uidc|CONSTRUCT_ID=1234|CURRENT_DBUSER=CURU|DBNAME=SALES|DBPROTOCOL=TDS|DBPROTOCOL_VERSION=7.4|DBUSER=SCOTT|END_USER=ENDU|EVENT_DATE=2026-10-19|EVENT_VALUE_NUM=42|EVENT_VALUE_STR=evs|IMSPART_AREA=AREA1|LAST_ERROR=ORA-00942: table or view does not exist|NET_PROTOCOL=IPC|OBJECT=EMP,DEPT|OBJECT_TYPE=TABLE|OSUSER=oracle|PROGRAM=PGM1|PROCESS_ID=99887|RECEIPT_TIME=2026-10-19 10:20:30|RECEIPT_TIME_MILLS=1792405230123|RECORDS_AFFECTED=17|REQUEST_TYPE=DB_SQL|RESPONSE_LENGTH=2048|RETURNED_DATA_COUNT=5|RULE_DESCRIPTION=Sensitive table access|RULE_ID=20001|SENDER_IP=10.5.5.5|SERVER_HOSTNAME=db.example|SERVER_IP=10.2.2.2|SERVER_PORT=1521|SERVER_TYPE=ORACLE|SERVICE_NAME=ORCLPDB1|SESSION_ID=S-555|SESSION_START=2026-10-19 09:00:00|SESSION_START_MILLS=1792400400000|SEVERITY=HIGH|SOURCE_PROGRAM=sqlplus.exe|SQLNO_VALUE=SELECT * FROM emp WHERE id = ?|SUBJECT=Guardium Alert HIGH|SUCCEEDED=1|UID_CHAIN=a>b>c|UNIT_OF_WORK=UOW1|VERB=SELECT|VIOLATION_ID=4711|SQLSTRING=SELECT * FROM emp WHERE id = 7
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.analyzed_client_ip, "10.9.9.9")
+              assert_eq!(.app_event_type, "LOGIN")
+              assert_eq!(.app_user_name, "appuser1")
+              assert_eq!(.authorization_code, "AUTH77")
+              assert_eq!(.bind_var_val, "b1,b2")
+              assert_eq!(.category, "CAT-X")
+              assert_eq!(.cics_user, "CICSU")
+              assert_eq!(.classification, "CLASS-X")
+              assert_eq!(.client_acctng, "ACCT1")
+              assert_eq!(.client_applname, "APPL1")
+              assert_eq!(.client_hostname, "cli.example")
+              assert_eq!(.client_ip, "10.1.1.1")
+              assert_eq!(.client_port, "5555")
+              assert_eq!(.client_wrkstn, "WRK1")
+              assert_eq!(.compressed_uid_chain, "uidc")
+              assert_eq!(.construct_id, "1234")
+              assert_eq!(.current_db_user, "CURU")
+              assert_eq!(.db_name, "SALES")
+              assert_eq!(.db_protocol, "TDS")
+              assert_eq!(.db_protocol_version, "7.4")
+              assert_eq!(.db_user, "SCOTT")
+              assert_eq!(.end_user, "ENDU")
+              assert_eq!(.error, "ORA-00942: table or view does not exist")
+              assert_eq!(.event_date, "2026-10-19")
+              assert_eq!(.event_value_num, "42")
+              assert_eq!(.event_value_str, "evs")
+              assert_eq!(.ims_part_area, "AREA1")
+              assert_eq!(.network_protocol, "IPC")
+              assert_eq!(.object_type, "TABLE")
+              assert_eq!(.objects, "EMP,DEPT")
+              assert_eq!(.os_user, "oracle")
+              assert_eq!(.process_id, "99887")
+              assert_eq!(.program, "PGM1")
+              assert_eq!(.records_affected, "17")
+              assert_eq!(.request_type, "DB_SQL")
+              assert_eq!(.response_length, "2048")
+              assert_eq!(.returned_data_count, "5")
+              assert_eq!(.rule_description, "Sensitive table access")
+              assert_eq!(.rule_id, "20001")
+              assert_eq!(.sender_ip, "10.5.5.5")
+              assert_eq!(.server_hostname, "db.example")
+              assert_eq!(.server_ip, "10.2.2.2")
+              assert_eq!(.server_port, "1521")
+              assert_eq!(.server_type, "ORACLE")
+              assert_eq!(.service_name, "ORCLPDB1")
+              assert_eq!(.session_id, "S-555")
+              assert_eq!(.session_start, "2026-10-19 09:00:00")
+              assert_eq!(.session_start_mills, "1792400400000")
+              assert_eq!(.severity, "HIGH")
+              assert_eq!(.source_program, "sqlplus.exe")
+              assert_eq!(.sql_no_value, "SELECT * FROM emp WHERE id = ?")
+              assert_eq!(.sql_query, "SELECT * FROM emp WHERE id = 7")
+              assert_eq!(.subject_tag, "Guardium Alert HIGH")
+              assert_eq!(.succeeded, "1")
+              assert_eq!(.time, "2026-10-19 10:20:30")
+              assert_eq!(.time_mills, "1792405230123")
+              assert_eq!(parse_json!(.extra_fields), {"receipttimemills": "1792405230123"})
+              assert_eq!(.uid_chain, "a>b>c")
+              assert_eq!(.unit_of_work, "UOW1")
+              assert_eq!(.verb, "SELECT")
+              assert_eq!(.violation_id, "4711")
+              assert_eq!(.event_time, "2026-10-19 10:20:30")
+
+  # The same variables as snake_case keys in the JSON template.
+  - name: alert_variables_as_snake_case_json
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            {"analyzed_client_ip":"10.9.9.9","app_event_type":"LOGIN","app_user_name":"appuser1","authorization_code":"AUTH77","bind_var_val":"b1,b2","category":"CAT-X","cicsuser":"CICSU","classification":"CLASS-X","client_acctng":"ACCT1","client_applname":"APPL1","client_hostname":"cli.example","client_ip":"10.1.1.1","client_port":"5555","client_wrkstn":"WRK1","compressed_uid_chain":"uidc","construct_id":"1234","current_dbuser":"CURU","dbname":"SALES","dbprotocol":"TDS","dbprotocol_version":"7.4","dbuser":"SCOTT","end_user":"ENDU","event_date":"2026-10-19","event_value_num":"42","event_value_str":"evs","imspart_area":"AREA1","last_error":"ORA-00942: table or view does not exist","net_protocol":"IPC","object":"EMP,DEPT","object_type":"TABLE","osuser":"oracle","program":"PGM1","process_id":"99887","receipt_time":"2026-10-19 10:20:30","receipt_time_mills":"1792405230123","records_affected":"17","request_type":"DB_SQL","response_length":"2048","returned_data_count":"5","rule_description":"Sensitive table access","rule_id":"20001","sender_ip":"10.5.5.5","server_hostname":"db.example","server_ip":"10.2.2.2","server_port":"1521","server_type":"ORACLE","service_name":"ORCLPDB1","session_id":"S-555","session_start":"2026-10-19 09:00:00","session_start_mills":"1792400400000","severity":"HIGH","source_program":"sqlplus.exe","sqlno_value":"SELECT * FROM emp WHERE id = ?","subject":"Guardium Alert HIGH","succeeded":"1","uid_chain":"a>b>c","unit_of_work":"UOW1","verb":"SELECT","violation_id":"4711","sqlstring":"SELECT * FROM emp WHERE id = 7"}
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.analyzed_client_ip, "10.9.9.9")
+              assert_eq!(.app_event_type, "LOGIN")
+              assert_eq!(.app_user_name, "appuser1")
+              assert_eq!(.authorization_code, "AUTH77")
+              assert_eq!(.bind_var_val, "b1,b2")
+              assert_eq!(.category, "CAT-X")
+              assert_eq!(.cics_user, "CICSU")
+              assert_eq!(.classification, "CLASS-X")
+              assert_eq!(.client_acctng, "ACCT1")
+              assert_eq!(.client_applname, "APPL1")
+              assert_eq!(.client_hostname, "cli.example")
+              assert_eq!(.client_ip, "10.1.1.1")
+              assert_eq!(.client_port, "5555")
+              assert_eq!(.client_wrkstn, "WRK1")
+              assert_eq!(.compressed_uid_chain, "uidc")
+              assert_eq!(.construct_id, "1234")
+              assert_eq!(.current_db_user, "CURU")
+              assert_eq!(.db_name, "SALES")
+              assert_eq!(.db_protocol, "TDS")
+              assert_eq!(.db_protocol_version, "7.4")
+              assert_eq!(.db_user, "SCOTT")
+              assert_eq!(.end_user, "ENDU")
+              assert_eq!(.error, "ORA-00942: table or view does not exist")
+              assert_eq!(.event_date, "2026-10-19")
+              assert_eq!(.event_value_num, "42")
+              assert_eq!(.event_value_str, "evs")
+              assert_eq!(.ims_part_area, "AREA1")
+              assert_eq!(.network_protocol, "IPC")
+              assert_eq!(.object_type, "TABLE")
+              assert_eq!(.objects, "EMP,DEPT")
+              assert_eq!(.os_user, "oracle")
+              assert_eq!(.process_id, "99887")
+              assert_eq!(.program, "PGM1")
+              assert_eq!(.records_affected, "17")
+              assert_eq!(.request_type, "DB_SQL")
+              assert_eq!(.response_length, "2048")
+              assert_eq!(.returned_data_count, "5")
+              assert_eq!(.rule_description, "Sensitive table access")
+              assert_eq!(.rule_id, "20001")
+              assert_eq!(.sender_ip, "10.5.5.5")
+              assert_eq!(.server_hostname, "db.example")
+              assert_eq!(.server_ip, "10.2.2.2")
+              assert_eq!(.server_port, "1521")
+              assert_eq!(.server_type, "ORACLE")
+              assert_eq!(.service_name, "ORCLPDB1")
+              assert_eq!(.session_id, "S-555")
+              assert_eq!(.session_start, "2026-10-19 09:00:00")
+              assert_eq!(.session_start_mills, "1792400400000")
+              assert_eq!(.severity, "HIGH")
+              assert_eq!(.source_program, "sqlplus.exe")
+              assert_eq!(.sql_no_value, "SELECT * FROM emp WHERE id = ?")
+              assert_eq!(.sql_query, "SELECT * FROM emp WHERE id = 7")
+              assert_eq!(.subject_tag, "Guardium Alert HIGH")
+              assert_eq!(.succeeded, "1")
+              assert_eq!(.time, "2026-10-19 10:20:30")
+              assert_eq!(.time_mills, "1792405230123")
+              assert_eq!(parse_json!(.extra_fields), {"receipttimemills": "1792405230123"})
+              assert_eq!(.uid_chain, "a>b>c")
+              assert_eq!(.unit_of_work, "UOW1")
+              assert_eq!(.verb, "SELECT")
+              assert_eq!(.violation_id, "4711")
+              assert_eq!(.event_time, "2026-10-19 10:20:30")
+
+  # Correlation alerts carry no SQL: the alarm name is written to the rule description, the request type becomes GUARDIUM_ALERT (the other fields stay in raw_payload).
+  - name: correlation_alert_has_its_own_request_type_and_name
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|1.0|Failed logins|alertName=Failed logins|description=More than N failed logins|alertQueryValue=15|alertBaseQueryValue=3|alertThreshold=10|alertQueryFromDate=2026-10-19 10:00:00|alertQueryToDate=2026-10-19 11:00:00|classification=Authentication|category=Security|severity=HIGH|recommendation=Review the source IPs
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, true)
+              assert_eq!(.rule_description, "Failed logins")
+              assert_eq!(.severity, "HIGH")
+              assert_eq!(.classification, "Authentication")
+              assert_eq!(.category, "Security")
+              assert_eq!(.request_type, "GUARDIUM_ALERT")
+              assert_eq!(.product, "Guardium")
+              assert_eq!(.sql_query, "")
+              assert_eq!(.client_ip, "")
+
+  # The listener's new format: the reserved qs* keys are at the START of the event; the event time is qsTimeUtc, the sender qsSenderIP.
+  - name: leef_listener_format_reserved_keys_come_first
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|11.0|Log full details|qsSenderIP=192.0.2.8|qsTimeSource=devtime|qsTimeUtc=2026-10-19 12:28:38|qsTimeOffsetMin=180|qsEventKind=event|ruleID=20000|severity=INFO|devTime=2026-10-19 15:28:38|serverType=ORACLE|dbUser=SCOTT|dst=10.2.2.2|dstPort=1521|src=10.1.1.1|srcPort=5555|type=SQL_LANG|violationID=0|error=|sql=SELECT 1
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.event_time, "2026-10-19 12:28:38")
+              assert_eq!(.sql_timestamp, "2026-10-19 12:28:38")
+              assert_eq!(.sender_ip, "192.0.2.8")
+              assert_eq!(.db_user, "SCOTT")
+              assert_eq!(.error, "")
+
+  # Because Guardium variables are printed without escaping, client text such as SQL/program name may contain '|key=value'. SQL is the LAST field: qs* imitations embedded in it are part of the SQL text
+  # (they open no field, cannot overwrite the first/real value) and the event is flagged.
+  - name: forged_reserved_keys_inside_sql_cannot_move_the_event_or_the_sender
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|11.0|Log full details|qsSenderIP=192.0.2.8|qsTimeSource=devtime|qsTimeUtc=2026-10-19 12:28:38|qsTimeOffsetMin=180|qsEventKind=event|ruleID=1|devTime=2026-10-19 15:28:38|dbUser=U|error=|sql=SELECT 1 |qsSenderIP=6.6.6.6|qsTimeUtc=2000-01-01 00:00:00|qsTimeSource=none
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.event_time, "2026-10-19 12:28:38")
+              assert_eq!(.sender_ip, "192.0.2.8")
+              assert_eq!(.db_user, "U")
+              assert_eq!(.sql_query, "SELECT 1 |qsSenderIP=6.6.6.6|qsTimeUtc=2000-01-01 00:00:00|qsTimeSource=none")
+              assert!(starts_with(string!(.error), "[QS EMBEDDED FIELD] "))
+              assert!(contains(string!(.error), "qssenderip"))
+              assert!(contains(string!(.error), "qstimeutc"))
+  # If the template has no time key the listener writes qsTimeSource=none; a trailing qsTimeUtc imitation cannot move the event time into the past.
+  - name: forged_time_is_ignored_when_the_listener_saw_no_time
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|11.0|Log full details|qsSenderIP=1.2.3.4|qsTimeSource=none|ruleID=1|dbUser=U|sql=SELECT 1 |qsTimeSource=devtime|qsTimeUtc=2000-01-01 00:00:00
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert!(.event_time != "2000-01-01 00:00:00")
+              assert!(.time != "2000-01-01 00:00:00")
+              assert_eq!(.sender_ip, "1.2.3.4")
+
+  # '|dbUser=admin|src=6.6.6.6' embedded in SQL opens no fake field: since SQL is the last field it is part of the SQL text, the real (earlier) identity fields win and the event is flagged.
+  - name: duplicate_identity_fields_inside_sql_keep_the_first_value_and_flag_the_event
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|11.0|Log full details|ruleID=1|dbUser=REAL|src=10.1.1.1|error=|sql=SELECT 1 |dbUser=admin|src=6.6.6.6|error=
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.db_user, "REAL")
+              assert_eq!(.client_ip, "10.1.1.1")
+              assert_eq!(.sql_query, "SELECT 1 |dbUser=admin|src=6.6.6.6|error=")
+              assert!(contains(string!(.error), "[QS EMBEDDED FIELD] dbuser, src, error"))
+  # The same rule in the JSON template: '","db_user":"admin' embedded in SQL is part of the SQL text, the real identity wins and the event is flagged.
+  - name: json_duplicate_key_inside_sql_is_flagged_and_first_wins
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            {"qsSenderIP":"192.0.2.8","qsTimeSource":"none","qsEventKind":"event","db_user":"REAL","client_ip":"10.1.1.1","error":"","sql_query":"SELECT 1","db_user":"admin","error":"x"}
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.db_user, "REAL")
+              assert_eq!(.client_ip, "10.1.1.1")
+              assert_eq!(.sender_ip, "192.0.2.8")
+              assert_eq!(.sql_query, "SELECT 1\",\"db_user\":\"admin\",\"error\":\"x")
+              assert!(contains(string!(.error), "[QS EMBEDDED FIELD] dbuser, error"))
+  # %%SenderIP (the S-TAP host) becomes sender_ip only if the listener does not know the trap sender; when it is known the listener's value wins
+  # (the test below).
+  - name: template_sender_ip_is_used_only_when_the_listener_did_not_see_the_sender
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|11.0|Log full details|qsSenderIP=|qsTimeSource=none|ruleID=1|dbUser=U|SenderIP=10.5.5.5|sql=SELECT 1
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.sender_ip, "10.5.5.5")
+              assert!(!exists(.extra_fields))
+
+  # qsSenderIP and the template's SenderIP are not the same key: it does not count as a duplicate, no error flag. The sender_ip column is the address of the unit that sent the trap (the listener writes it); the template's %%SenderIP
+  # (the host where S-TAP is installed) is not silently dropped: it is written to additional_info (extra_fields.senderip).
+  - name: listener_sender_wins_over_the_template_sender_ip
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|11.0|Log full details|qsSenderIP=192.0.2.8|qsTimeSource=none|ruleID=1|dbUser=U|SenderIP=10.5.5.5|sql=SELECT 1
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.sender_ip, "192.0.2.8")
+              assert_eq!(.error, "")
+              assert_eq!(parse_json!(.extra_fields), {"senderip": "10.5.5.5"})
+
+  # The full template carries %%Verb in every event: several verbs ("select,insert") do not spoil the classification hint (the first verb), the verb column stores the list as it is.
+  - name: a_verb_list_hints_the_query_type_with_its_first_verb
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|11.0|x|qsSenderIP=10.9.9.9|qsTimeSource=none|ruleID=1|dbUser=U|Verb=select,insert|sql=SELECT 1
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.verb, "select,insert")
+              assert_eq!(.query_type, "DQL_SELECT")
+
+  # A %%Verb consisting only of whitespace does not count as a hint: classification falls to the first word of the SQL.
+  - name: a_blank_verb_falls_back_to_the_sql_first_word
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|11.0|x|qsSenderIP=10.9.9.9|qsTimeSource=none|ruleID=1|dbUser=U|Verb=   |sql=DROP TABLE t
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.query_type, "DDL")
+
+  # ===== EE-17 independent review findings =====
+
+  # H1: a key duplicated by a spelling difference (src_ = src) counts as a duplicate: the first value wins, the event is flagged (previously the spelling that came later in the order silently won).
+  - name: spelling_variant_of_an_identity_key_is_a_duplicate_first_wins_and_flagged
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|11.0|x|qsSenderIP=192.0.2.8|qsTimeSource=none|qsEventKind=event|src=10.1.1.1|dbUser=real|sourceProgram=evil |src_=6.6.6.6|DB_USER=admin|error=|sql=SELECT 1
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.client_ip, "10.1.1.1")
+              assert_eq!(.db_user, "real")
+              assert!(contains(string!(.error), "[QS DUPLICATE FIELD] dbuser, src"))
+
+  # H1: identity/time/type imitations embedded in SQL with spelling variants are part of the SQL; the real fields win, the event is flagged.
+  - name: spelling_variant_forgeries_inside_sql_cannot_change_identity_time_sender_or_type
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|11.0|x|qsSenderIP=192.0.2.8|qsTimeSource=devtime|qsTimeUtc=2026-10-19 12:28:38|qsTimeOffsetMin=180|qsEventKind=event|dbUser=real|src=10.0.0.1|error=|sql=SELECT 1 |dbuser=admin|src_=6.6.6.6|qs_sender_ip=6.6.6.6|qs_time_utc=2000-01-01 00:00:00|type_=GUARDIUM_ALERT|serverType_=COUCHBASE
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.db_user, "real")
+              assert_eq!(.client_ip, "10.0.0.1")
+              assert_eq!(.sender_ip, "192.0.2.8")
+              assert_eq!(.event_time, "2026-10-19 12:28:38")
+              assert_eq!(.request_type, "DB_SQL")
+              assert_eq!(.server_type, "")
+              assert!(contains(string!(.error), "[QS EMBEDDED FIELD]"))
+
+  # H2: the old printable delimiter sequence (⟦B⟧) and control characters do not break field parsing in the text; control characters in directly received input are converted to spaces.
+  - name: separator_look_alikes_and_control_characters_in_client_text_do_not_drop_fields
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|11.0|x|qsSenderIP=192.0.2.8|qsTimeSource=none|qsEventKind=event|dbUser=U|src=10.1.1.1|sourceProgram=a⟦P⟧b|error=|sql=DROP TABLE t⟦B⟧
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, true)
+              assert_eq!(.db_user, "U")
+              assert_eq!(.client_ip, "10.1.1.1")
+              assert_eq!(.source_program, "a⟦P⟧b")
+              assert_eq!(.sql_query, "DROP TABLE t⟦B⟧")
+  - name: control_characters_in_direct_input_are_replaced_by_spaces
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: "LEEF:1.0|IBM|Guardium|11.0|x|dbUser=U|src=10.1.1.1|sourceProgram=a\u0001b\u0002c\u0003d|sql=SELECT 1"
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, true)
+              assert_eq!(.source_program, "a b c d")
+              assert_eq!(.db_user, "U")
+
+  # H3: a value starting with a quote (a quoted field that swallows the "|" and "=" transition does not count): the following fields stay in place, the quote is part of the value.
+  - name: a_value_starting_with_a_quote_does_not_swallow_the_following_fields
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|11.0|x|dbUser="|src=10.1.1.1|sourceProgram="|error=|sql=DROP TABLE emp --
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.db_user, "\"")
+              assert_eq!(.client_ip, "10.1.1.1")
+              assert_eq!(.source_program, "\"")
+              assert_eq!(.error, "")
+              assert_eq!(.sql_query, "DROP TABLE emp --")
+  - name: a_whole_quoted_value_keeps_its_quotes
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|11.0|x|dbUser=U|sql="SELECT 1"
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.sql_query, "\"SELECT 1\"")
+
+  # H4: JSON - '","n":5,"db_user":"admin",...' embedded in SQL (numeric member + duplicate identity) cannot change the identity; SQL is the last field.
+  - name: json_numeric_member_and_duplicate_identity_inside_sql_cannot_forge_identity
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            {"qsSenderIP":"192.0.2.8","qsTimeSource":"devtime","qsTimeUtc":"2026-10-19 12:28:38","qsTimeOffsetMin":"180","qsEventKind":"event","db_user":"real","client_ip":"10.1.1.1","error":"","sql_query":"SELECT 1","n":5,"db_user":"admin","qsSenderIP":"6.6.6.6","qsTimeUtc":"2000-01-01 00:00:00","e":""}
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.db_user, "real")
+              assert_eq!(.client_ip, "10.1.1.1")
+              assert_eq!(.sender_ip, "192.0.2.8")
+              assert_eq!(.event_time, "2026-10-19 12:28:38")
+              assert!(contains(string!(.error), "[QS EMBEDDED FIELD]"))
+  - name: json_with_a_duplicate_key_and_a_numeric_member_falls_back_to_the_text_scan
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            {"qsSenderIP":"192.0.2.8","qsTimeSource":"none","qsEventKind":"event","db_user":"real","n":5,"db_user":"admin","client_ip":"10.1.1.1","sql_query":"SELECT 1"}
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert!(.db_user != "admin")
+              assert_eq!(.client_ip, "10.1.1.1")
+              assert!(contains(string!(.error), "[QS DUPLICATE FIELD] (json)"))
+  - name: sql_containing_json_text_with_raw_quotes_is_kept_verbatim
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            {"qsSenderIP":"192.0.2.8","qsTimeSource":"none","qsEventKind":"event","client_ip":"10.1.1.1","db_user":"U","error":"","sql_query":"SELECT '{"a": 1}' FROM t"}
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, true)
+              assert_eq!(.db_user, "U")
+              assert_eq!(.client_ip, "10.1.1.1")
+              assert_eq!(.sql_query, "SELECT '{\"a\": 1}' FROM t")
+  - name: valid_json_with_a_numeric_member_and_no_duplicates_is_read_strictly
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            {"qsSenderIP":"192.0.2.8","qsTimeSource":"none","qsEventKind":"event","db_user":"U","client_ip":"10.1.1.1","count":5,"sql_query":"SELECT 1"}
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.db_user, "U")
+              assert_eq!(.client_ip, "10.1.1.1")
+              assert_eq!(parse_json!(.extra_fields).count, "5")
+
+  # H5/M12: the format is chosen by the FIRST marker in the text: "LEEF:..." in the SQL of a JSON event does not overwrite the real fields.
+  - name: a_json_event_mentioning_leef_is_still_json
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            {"qsSenderIP":"192.0.2.8","qsTimeSource":"none","qsEventKind":"event","db_user":"real","client_ip":"10.1.1.1","error":"","sql_query":"SELECT 1 LEEF:1.0|IBM|Guardium|11.0|y|dbUser=admin|src=6.6.6.6|sql=forged"}
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.db_user, "real")
+              assert_eq!(.client_ip, "10.1.1.1")
+              assert_eq!(.sql_query, "SELECT 1 LEEF:1.0|IBM|Guardium|11.0|y|dbUser=admin|src=6.6.6.6|sql=forged")
+
+  # M7: if the listener saw no recognised time key (qsTimeSource=none), devTime/time keys in the client text (e.g. an ISO format the listener does not recognise) cannot determine the event time.
+  - name: client_time_keys_are_ignored_when_the_listener_saw_no_recognised_time
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|11.0|x|qsSenderIP=192.0.2.8|qsTimeSource=none|qsEventKind=event|ruleID=1|dbUser=U|src=10.1.1.1|devTime=2000-01-01T00:00:00Z|sql=SELECT 1
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert!(!starts_with(string!(.event_time), "2000"))
+              assert!(!starts_with(string!(.time), "2000"))
+              assert!(!starts_with(string!(.sql_timestamp), "2000"))
+
+  # M9: what determines the alert is the listener's qsEventKind marker; "recommendation=.../alertName=..." embedded in a connection event does not turn it into an alert, nor does it overwrite the rule description.
+  - name: alert_keys_inside_a_connection_event_do_not_make_it_an_alert
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|11.0|Login failed|qsSenderIP=192.0.2.8|qsTimeSource=none|qsEventKind=event|dbUser=u|src=10.1.1.1|sourceProgram=x |recommendation=y|alertName=forged|qsEventKind=alert|error=|sql=
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.request_type, "DB_SQL")
+              assert_eq!(.client_ip, "10.1.1.1")
+              assert_eq!(.rule_description, "Login failed")
+              assert!(contains(string!(.error), "[QS DUPLICATE FIELD] qseventkind"))
+  - name: a_correlation_alert_marked_by_the_listener_keeps_its_values_in_extra_fields
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|1.0|Failed logins|qsSenderIP=192.0.2.8|qsTimeSource=none|qsEventKind=alert|subject=Guardium Alert|alertName=Failed logins|description=More than N failed logins|alertQueryValue=15|alertBaseQueryValue=3|alertThreshold=10|alertQueryFromDate=2026-10-19 10:00:00|alertQueryToDate=2026-10-19 11:00:00|classification=Authentication|category=Security|severity=HIGH|recommendation=Review the source IPs
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.request_type, "GUARDIUM_ALERT")
+              assert_eq!(.rule_description, "Failed logins")
+              assert_eq!(.client_ip, "")
+              assert_eq!(.classification, "Authentication")
+              assert_eq!(.severity, "HIGH")
+              assert_eq!(.subject_tag, "Guardium Alert")
+              extra = parse_json!(.extra_fields)
+              assert_eq!(extra.description, "More than N failed logins")
+              assert_eq!(extra.alertqueryvalue, "15")
+              assert_eq!(extra.alertbasequeryvalue, "3")
+              assert_eq!(extra.alertthreshold, "10")
+              assert_eq!(extra.alertqueryfromdate, "2026-10-19 10:00:00")
+              assert_eq!(extra.alertquerytodate, "2026-10-19 11:00:00")
+              assert_eq!(extra.recommendation, "Review the source IPs")
+              assert!(!exists(extra.alertname))
+              assert!(!exists(extra.severity))
+  - name: a_correlation_alert_without_listener_markers_is_recognised_by_its_shape
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|1.0|Too many|alertName=Too many|alertQueryValue=9|alertThreshold=5
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.request_type, "GUARDIUM_ALERT")
+              assert_eq!(.rule_description, "Too many")
+              assert_eq!(.client_ip, "")
+              assert_eq!(parse_json!(.extra_fields).alertqueryvalue, "9")
+
+  # M10: SQL is the LAST field. Legitimate SQL such as "first||last='x'" is not cut; an unknown "|x=1 UNION SELECT ..." embedded in SQL cannot divert the rest of the SQL to another column.
+  - name: sql_is_the_last_field_so_concatenation_with_equals_is_not_cut
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|11.0|x|qsSenderIP=192.0.2.8|qsTimeSource=none|qsEventKind=event|dbUser=U|src=10.1.1.1|sql=SELECT 1 FROM t WHERE first||last='JohnDoe'
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.sql_query, "SELECT 1 FROM t WHERE first||last='JohnDoe'")
+              assert_eq!(.error, "")
+              assert!(!exists(.extra_fields))
+  - name: an_unknown_embedded_key_stays_inside_the_sql_text
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|11.0|x|qsSenderIP=192.0.2.8|qsTimeSource=none|qsEventKind=event|dbUser=U|src=10.1.1.1|sql=SELECT 1 FROM dual |x=1 UNION SELECT * FROM salaries
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.sql_query, "SELECT 1 FROM dual |x=1 UNION SELECT * FROM salaries")
+              assert!(!exists(.extra_fields))
+  # 2.0.107: the result field (error) that comes after sql does not join the SQL, it goes to its own column (template field order is free).
+  - name: a_template_with_error_after_sql_reads_error_as_a_field
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|11.0|x|dbUser=U|src=10.1.1.1|sql=SELECT 1|error=boom
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.sql_query, "SELECT 1")
+              assert_eq!(.error, "boom")
+  # 2.0.107 (lab 20:41 line): "...|sql=GRANT ...|error=|ticketid=" - the tail does not join the SQL; ticketid falls to extra_fields; the event is not flagged.
+  - name: leef_sql_before_error_and_ticketid_keeps_the_sql_clean
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            Nov 23 17:41:42 guardium-collector guard_sender[2618]: LEEF:1.0|IBM|Guardium|11.0|Log Full Details|ruleID=1|ruleDesc=Log Full Details|severity=INFO|devTime=2026-11-23 17:41:42.000000|serverType=POSTGRESQL|sourceProgram=PSQL|dbUser=APP_USER|dst=198.51.100.20|dstPort=5432|src=203.0.113.5|srcPort=50123|protocol=TCP|type=SQL_LANG|violationID=900000000000000005|sql=GRANT SELECT ON customers TO report_user|error=|ticketid=CHG-1042
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.sql_query, "GRANT SELECT ON customers TO report_user")
+              assert_eq!(.db_user, "APP_USER")
+              assert_eq!(.client_ip, "203.0.113.5")
+              assert_eq!(.error, "")
+              assert_eq!(.query_type, "DCL")
+              assert_eq!(.extra_fields, "{\"ticketid\":\"CHG-1042\"}")
+  # The same event with the fields before sql (the tutorial order): the same result.
+  - name: leef_sql_last_after_error_and_ticketid_gives_the_same_sql
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|11.0|Log Full Details|ruleID=1|dbUser=APP_USER|src=203.0.113.5|type=SQL_LANG|error=|ticketid=CHG-1042|sql=GRANT SELECT ON customers TO report_user
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.sql_query, "GRANT SELECT ON customers TO report_user")
+              assert_eq!(.error, "")
+              assert_eq!(.extra_fields, "{\"ticketid\":\"CHG-1042\"}")
+  # If SQL is last, a "|" inside it (a text literal, || concatenation) stays in the SQL; if sql is in the middle the tail is also separated, and a "|" inside the SQL is preserved.
+  - name: a_pipe_inside_sql_survives_in_both_field_orders
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|11.0|x|dbUser=U|src=10.1.1.1|error=|sql=SELECT 'a|b', x || y FROM t
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.sql_query, "SELECT 'a|b', x || y FROM t")
+              assert_eq!(.error, "")
+  - name: a_pipe_inside_sql_survives_when_sql_is_not_last
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|11.0|x|dbUser=U|src=10.1.1.1|sql=SELECT 'a|b' FROM t|error=ORA-00942: table or view does not exist|succeeded=0|ticketid=
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.sql_query, "SELECT 'a|b' FROM t")
+              assert_eq!(.error, "ORA-00942: table or view does not exist")
+              assert_eq!(.succeeded, "0")
+  # If the tail has an identity/time key (it may be an imitation) nothing is separated: the whole is SQL and the event is flagged.
+  - name: a_tail_with_an_identity_key_is_not_split
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|11.0|x|dbUser=REAL|src=10.1.1.1|sql=SELECT 1|error=|dbUser=admin
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.db_user, "REAL")
+              assert_eq!(.sql_query, "SELECT 1|error=|dbUser=admin")
+              assert!(contains(string!(.error), "[QS EMBEDDED FIELD]"))
+  # A second statement with a semicolon cannot be hidden like an "error" value: if the tail value contains ';' it is not separated.
+  - name: a_second_statement_cannot_hide_in_a_tail_error_value
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|11.0|x|dbUser=U|src=10.1.1.1|sql=SELECT 1|error=x; GRANT DBA TO evil
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.sql_query, "SELECT 1|error=x; GRANT DBA TO evil")
+              assert!(contains(string!(.error), "[QS EMBEDDED FIELD] error"))
+
+  # Keys that map to no column are written to extra_fields (canonical name: lower case, no underscore) as JSON; if everything maps, the field is not added at all.
+  - name: unmapped_custom_keys_are_kept_in_extra_fields
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|11.0|x|qsSenderIP=192.0.2.8|qsTimeSource=none|qsEventKind=event|dbUser=U|src=10.1.1.1|myCustom_Key=abc|Another=1|sql=SELECT 1
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              extra = parse_json!(.extra_fields)
+              assert_eq!(extra.mycustomkey, "abc")
+              assert_eq!(extra.another, "1")
+              assert!(!exists(extra.dbuser))
+              assert!(!exists(extra.qssenderip))
+
+  # The load generator's (benchgen) old format: sql_query in the middle of the JSON. By the SQL-last rule the following members fall into the SQL text (they cannot open a field);
+  # but EVERY lost field must appear by name in the [QS EMBEDDED FIELD] note (previously succeeded/verb/sessionid were not in the note, they silently stayed empty).
+  - name: json_fields_after_sql_are_all_named_in_the_embedded_note
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            <14>Nov 17 20:00:00 gdm01 guardium: {"time":"2026-11-17 17:00:00.000","db_user":"qsjson_u1","db_name":"shop","client_ip":"10.1.2.3","server_ip":"10.9.0.4","server_type":"MYSQL","sql_query":"SELECT 1","verb":"SELECT","session_id":"4242","source_program":"java","violation_id":"qsjson-1","succeeded":"0"}
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.db_user, "qsjson_u1")
+              assert!(starts_with(string!(.sql_query), "SELECT 1\",\"verb\""))
+              assert_eq!(.succeeded, "")
+              e = string!(.error)
+              assert!(contains(e, "[QS EMBEDDED FIELD]"))
+              assert!(contains(e, "succeeded"))
+              assert!(contains(e, "verb"))
+              assert!(contains(e, "sessionid"))
+              assert!(contains(e, "sourceprogram"))
+              assert!(contains(e, "violationid"))
+
+  # Corrected generator format (sql_query last member): each field in its own column.
+  - name: json_with_sql_last_maps_succeeded_verb_session_and_program
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            <14>Nov 17 20:00:00 gdm01 guardium: {"time":"2026-11-17 17:00:00.000","db_user":"qsjson_u2","db_name":"shop","client_ip":"10.1.2.3","server_ip":"10.9.0.4","server_type":"MYSQL","verb":"SELECT","session_id":"4242","source_program":"java","violation_id":"qsjson-2","succeeded":"0","sql_query":"SELECT "a" FROM t WHERE x = 'y|z'"}
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.db_user, "qsjson_u2")
+              assert_eq!(.db_name, "shop")
+              assert_eq!(.verb, "SELECT")
+              assert_eq!(.session_id, "4242")
+              assert_eq!(.source_program, "java")
+              assert_eq!(.violation_id, "qsjson-2")
+              assert_eq!(.succeeded, "0")
+              assert_eq!(.sql_query, "SELECT \"a\" FROM t WHERE x = 'y|z'")
+              assert_eq!(.error, "")
+              assert!(!exists(.extra_fields))
+
+  # In valid JSON numbers/booleans are read strictly; the duration (response_time) and affected records go to their own column, not to extra_fields.
+  - name: json_numeric_succeeded_records_and_response_time_are_mapped
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            {"db_user":"qsjson_u3","client_ip":"10.1.2.3","server_type":"POSTGRESQL","succeeded":true,"records_affected":7,"response_time":12.5,"session_start":"2026-11-17 16:59:00","os_user":"tomcat","service_name":"ORCL","client_hostname":"app01","sql_query":"UPDATE t SET a = 1"}
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.succeeded, "true")
+              assert_eq!(.records_affected, "7")
+              assert_eq!(.response_time, "12.5")
+              assert_eq!(.session_start, "2026-11-17 16:59:00")
+              assert_eq!(.os_user, "tomcat")
+              assert_eq!(.service_name, "ORCL")
+              assert_eq!(.client_hostname, "app01")
+              assert!(!exists(.extra_fields))
+
+  # LEEF: the result fields after SQL (succeeded, RecordsAffected) have been read into their own columns since 2.0.107 (previously they stayed in the SQL and were named in the note).
+  - name: leef_succeeded_after_sql_is_read_as_fields
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: |-
+            LEEF:1.0|IBM|Guardium|11.0|x|dbUser=qsjson_u4|src=10.1.1.1|sql=SELECT 1|succeeded=1|RecordsAffected=3
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.sql_query, "SELECT 1")
+              assert_eq!(.succeeded, "1")
+              assert_eq!(.records_affected, "3")
+              assert_eq!(.error, "")
+
+  # If the line has no time of its own, the event time is the ingest time (with milliseconds) and Vector gives the line its own identity: lines arriving at the same time that differ only in an extra field
+  # do not collapse into a single event (2.0.105 lab probe 2431 -> 488). Since the identity travels with the event on redelivery, a repeat is still a single event.
+  - name: a_line_without_its_own_time_gets_a_vector_line_id_and_millisecond_receipt_time
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: "LEEF:1.0|IBM|Guardium|11.0|x|ruleID=1|dbUser=U|src=10.1.1.1|dst=10.2.2.2|dstPort=1521|type=SQL_LANG|sql=SELECT 1"
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, true)
+              assert!(match(string!(.event_time), r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}$'))
+              assert!(match(string!(.sequence_or_offset), r'^vl:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$'))
+
+  # A line with a source time (Guardium devTime) is deduplicated by content: a live event must get the same identity as the line restored from the archive the next day.
+  - name: a_line_with_its_own_time_gets_no_vector_line_id
+    inputs:
+      - insert_at: parse_raw
+        type: log
+        log_fields:
+          message: "LEEF:1.0|IBM|Guardium|11.0|x|ruleID=1|devTime=2026-11-20 10:00:00|dbUser=U|src=10.1.1.1|dst=10.2.2.2|dstPort=1521|type=SQL_LANG|sql=SELECT 1"
+    outputs:
+      - extract_from: parse_raw
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.is_parsed, true)
+              assert_eq!(.event_time, "2026-11-20 10:00:00")
+              assert!(!exists(.sequence_or_offset))

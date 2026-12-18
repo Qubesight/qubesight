@@ -1,0 +1,615 @@
+tags:
+  - name: Sensitive data assistant review
+    description: |
+      Hassas Veri → Asistan analizi (2.0.100; Enterprise, capability `sensitive_ai_review`; 501 in Community). The assistant reviews the
+      discovered sensitive-data findings (active scan + log discovery) and stores, per finding, a confidence (0–100) that the column really
+      holds data of the stated class, a bucket (`correct` ≥ 90, `wrong` ≤ 30, otherwise `review`), a suggested class and a short reason.
+
+      Off by default; an administrator enables it. Runs are background jobs: the work list is frozen when the run starts, one prompt
+      carries the findings of one table (8 per prompt for the local model, 20 for a large model), progress and verdicts are written after
+      every batch, and one node of a cluster processes runs (advisory lock). If the model server is unreachable the run pauses and resumes.
+
+      Privacy: sample values are never stored. For active-scan findings they are read live with the scan target's stored credentials.
+      The embedded local model gets `local_samples` (default raw: the data never leaves the server); in raw mode it also gets up to
+      5 sample rows of the table (≤ 12 columns, cells clipped) as context. A large-model provider gets the stricter of `samples`
+      (none | shape | raw) and its data policy: `open` uses the setting, `smart` at most masked shapes (digit → N, letter → A),
+      `strict` metadata only (names, types, rule evidence); table rows are never sent to a large-model provider. A sample value
+      the model copies into a reason is stored as its masked shape. Runs, every batch sent to a large-model provider
+      (`sensitive_ai_review_external_send`: provider, finding count, sample mode), decisions and single-finding reviews are self-audited.
+paths:
+  /api/v1/assurance/sensitive/ai-review/status:
+    get:
+      tags: [Sensitive data assistant review]
+      operationId: sensitiveAIReviewStatus
+      summary: Settings, engine, active/last run and bucket counts
+      description: Roles admin, analyst, dba, auditor (the readers of the sensitive-data pages).
+      responses:
+        '200':
+          description: Status.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SensAIStatus'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/assurance/sensitive/ai-review/settings:
+    put:
+      tags: [Sensitive data assistant review]
+      operationId: sensitiveAIReviewSaveSettings
+      summary: Enable/disable and configure the review (admin)
+      description: Side effects — `sensitive_ai_review_settings_update` self-audit record with the old and new values.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SensAISettings'}
+      responses:
+        '200':
+          description: Stored settings.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SensAISettings'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/assurance/sensitive/ai-review/runs:
+    post:
+      tags: [Sensitive data assistant review]
+      operationId: sensitiveAIReviewStartRun
+      summary: Start a review run (admin)
+      description: |
+        `kind`: `unreviewed` (default; findings without a verdict), `all`, or `selected` (`keys`, 1–2000). Optional filters `label`,
+        `level`, `source`. At most 50 000 findings per run, highest-scoring tables first. 409 when the review is disabled, a run is
+        already queued or running, or nothing matches. Side effects — `sensitive_ai_review_run_started` self-audit record.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                kind: {type: string, enum: [unreviewed, all, selected]}
+                keys:
+                  type: array
+                  items: {$ref: '#/components/schemas/SensAIKey'}
+                label: {type: string}
+                level: {type: string}
+                source: {type: string, enum: [scan, log]}
+                lang: {type: string, enum: [tr, en], description: Language of the reasons.}
+      responses:
+        '201':
+          description: The queued run.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SensAIRun'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/assurance/sensitive/ai-review/runs/{id}/cancel:
+    post:
+      tags: [Sensitive data assistant review]
+      operationId: sensitiveAIReviewCancelRun
+      summary: Cancel a queued or running run (admin)
+      description: A queued run ends at once; a running run stops before its next batch. Side effects — `sensitive_ai_review_run_cancelled`.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - name: id
+          in: path
+          required: true
+          schema: {type: integer, format: int64}
+      responses:
+        '200':
+          description: The run.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SensAIRun'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/assurance/sensitive/ai-review/results:
+    get:
+      tags: [Sensitive data assistant review]
+      operationId: sensitiveAIReviewResults
+      summary: Findings with the assistant's verdicts
+      description: Every current finding (same list as Hassas veriler) joined with its verdict (`ai`, absent when not reviewed). Readers.
+      parameters:
+        - {name: bucket, in: query, schema: {type: string, enum: [correct, review, wrong, unreviewed, decided, undecided, pending_suggest, pending_fp]}}
+        - {name: label, in: query, schema: {type: string}}
+        - {name: source, in: query, schema: {type: string, enum: [scan, log]}}
+        - {name: q, in: query, schema: {type: string}, description: 'Text in database.object.column, rule name or reason.'}
+        - {name: sort, in: query, schema: {type: string, enum: [confidence, score, object, column, label, reviewed]}}
+        - {name: dir, in: query, schema: {type: string, enum: [asc, desc]}}
+        - {name: limit, in: query, schema: {type: integer, maximum: 500}}
+        - {name: offset, in: query, schema: {type: integer}}
+      responses:
+        '200':
+          description: Page of results.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: {type: integer}
+                  results:
+                    type: array
+                    items: {type: object, additionalProperties: true, description: 'SensitiveFinding fields plus `ai` (SensAIVerdict).'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/assurance/sensitive/ai-review/decide:
+    post:
+      tags: [Sensitive data assistant review]
+      operationId: sensitiveAIReviewDecide
+      summary: Confirm, mark false positive or clear the decision of findings (admin)
+      description: |
+        `confirmed` and `clear` update analysed findings (`confirmed` here only records the decision; use `apply` with `add` to also add the object to a group). `false_positive` runs the existing false-positive flow per finding (rule
+        exception, finding removed from both sources, reclassification; the reason defaults to the assistant's reason) and records the
+        decision. 1–500 keys. Side effects — `sensitive_ai_review_decision` self-audit record (and the false-positive records).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [keys, decision]
+              properties:
+                keys:
+                  type: array
+                  items: {$ref: '#/components/schemas/SensAIKey'}
+                decision: {type: string, enum: [confirmed, false_positive, clear]}
+                reason: {type: string}
+      responses:
+        '200':
+          description: Per-key outcome.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  applied: {type: integer}
+                  removed: {type: integer}
+                  errors:
+                    type: array
+                    items: {type: object, additionalProperties: true}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/assurance/sensitive/ai-review/explain:
+    post:
+      tags: [Sensitive data assistant review]
+      operationId: sensitiveAIReviewExplain
+      summary: Ask the assistant about one finding (admin, analyst)
+      description: |
+        Synchronous review of one finding with the configured engine and sample mode; stores the verdict (run id 0). 409 when the review
+        is disabled, 404 when the finding no longer exists, 503 when the model server is unreachable. Side effects —
+        `sensitive_ai_review_explain` self-audit record (engine, sample mode, provider when external).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/SensAIKey'
+                - type: object
+                  properties:
+                    lang: {type: string, enum: [tr, en]}
+      responses:
+        '200':
+          description: The verdict.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SensAIVerdict'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/assurance/sensitive/ai-review/summary:
+    get:
+      tags: [Sensitive data assistant review]
+      operationId: sensitiveAIReviewSummary
+      summary: Pending counters for the AI hub and dashboard
+      description: |
+        Counters of the review queue: `pending_suggestions` (reviewed, no decision yet, the assistant did not say "wrong"),
+        `pending_false_positives` (reviewed, no decision yet, verdict `wrong`), `unreviewed`, `candidates` (all finding rows, one per rule hit), `decided`, the column counters added in 2.0.132 (`candidate_columns`,
+        `pending_suggestion_columns`, `pending_false_positive_columns`: a column hit by several rules counts once) and `scan`
+        (the last successful log discovery run: statements, objects, window) when there is one. Readers. Enterprise capability
+        `sensitive_ai_review` (501 in Community: callers show no counter then).
+      responses:
+        '200':
+          description: Counters.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SensAIPending'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/assurance/sensitive/ai-review/queue:
+    get:
+      tags: [Sensitive data assistant review]
+      operationId: sensitiveAIReviewQueue
+      summary: The review queue (suggested additions and likely false positives)
+      description: |
+        Two blocks of at most 500 rows each plus the counters of `summary`. Since 2.0.132 a row is a COLUMN: when several classification rules hit
+        the same column the row carries all of them (`findings`, highest level then highest confidence first; `keys` = every pending finding key of
+        the column, `add_keys` = the keys "add" applies to (verdicts other than `wrong`), `groups` = their distinct suggested groups). A column goes
+        to `suggestions` when at least one of its pending findings is not `wrong`, otherwise to `false_positives`. The top-level fields of the row
+        (rule, class, `ai`, `group`, `parts`) belong to the leading finding, so an older client still reads a valid finding key. To act on a row send
+        its `keys` (`add`/`add_anyway`: `add_keys`) to `apply`; `undo` entries are per key as before. Every row is a finding with the assistant's verdict (`ai`), the
+        suggested built-in sensitive group (`group`, a deterministic category mapping that works without any model: the assistant's suggested
+        class, else the finding's class; unknown class → "all sensitive data") and the score breakdown (`parts`: name, pattern, checksum, context;
+        `applicable=false` when the evidence type does not exist for the finding). No sample values: see `samples`. Readers.
+      parameters:
+        - {name: q, in: query, schema: {type: string}}
+        - {name: label, in: query, schema: {type: string}}
+        - {name: source, in: query, schema: {type: string, enum: [scan, log]}}
+      responses:
+        '200':
+          description: The queue.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SensAIQueue'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/assurance/sensitive/ai-review/samples:
+    post:
+      tags: [Sensitive data assistant review]
+      operationId: sensitiveAIReviewSamples
+      summary: Masked samples computed on demand from stored statements
+      description: |
+        For up to 40 findings returns one masked sample each. Computed at request time from the stored statements of the object (log-sourced
+        findings; ClickHouse) and NEVER persisted. The mask keeps the shape only: separators stay, every other character becomes a bullet, and at most
+        half of the characters (8 at most) at the start and the end stay readable (`4539 •••• •••• 1881`); one or two characters are masked
+        completely, so the full value is never returned. `sample` is empty with a `reason` (`scan_source`: active-scan findings would need a live read
+        and have no sample; `no_statements`, `no_value`, `unavailable`, `invalid`) when there is none. `count` = distinct values seen in the statements.
+        Readers; not audited (read only).
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [keys]
+              properties:
+                keys:
+                  type: array
+                  maxItems: 40
+                  items: {$ref: '#/components/schemas/SensAIKey'}
+      responses:
+        '200':
+          description: One entry per key.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  samples:
+                    type: array
+                    items: {$ref: '#/components/schemas/SensAISample'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/assurance/sensitive/ai-review/apply:
+    post:
+      tags: [Sensitive data assistant review]
+      operationId: sensitiveAIReviewApply
+      summary: Queue action - add to group, dismiss, confirm false positive (admin)
+      description: |
+        `add`: pin the finding's object as a manual (pinned) member of the suggested built-in group (or `group_id` when given) through the group
+        pin code, so the Groups screen count changes at once, and record decision `confirmed`; objects the group has marked as false positive are
+        skipped and reported. `add_anyway`: same, but clears such a false-positive mark. `dismiss`: decision `dismissed`, no group change.
+        `confirm_fp`: the existing false-positive flow (rule exception, finding removed). 1–500 keys; several findings of one group are pinned in one call.
+        The result carries `undo` entries to send back to `undo`. Side effects — `sensitive_ai_review_queue_<action>` audit record (count, group,
+        keys) and the group history/audit records of the pinning.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [keys, action]
+              properties:
+                keys:
+                  type: array
+                  items: {$ref: '#/components/schemas/SensAIKey'}
+                action: {type: string, enum: [add, add_anyway, dismiss, confirm_fp]}
+                group_id: {type: integer, description: 'add/add_anyway: target dynamic group; 0 = the suggested group.'}
+                reason: {type: string}
+      responses:
+        '200':
+          description: Outcome.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SensAIApplyResult'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/assurance/sensitive/ai-review/undo:
+    post:
+      tags: [Sensitive data assistant review]
+      operationId: sensitiveAIReviewUndo
+      summary: Undo queue actions (admin)
+      description: |
+        Takes the `undo` entries returned by `apply`. `pin`: removes the pin only of objects that action newly pinned (the rule decides again), `fp`: deletes the
+        false-positive exception (the finding comes back at the next scan or log discovery run), `dismiss`: nothing more. In every case the decision is cleared.
+        Since 2.0.132 an `fp` entry for a log-sourced finding also carries `restore` (the removed `log_findings` row) and the undo puts the finding back at once; the data must match the entry's key. Side effects — `sensitive_ai_review_queue_undo` audit record.
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [entries]
+              properties:
+                entries:
+                  type: array
+                  items: {type: object, additionalProperties: true, description: 'An `undo` entry exactly as returned by apply.'}
+      responses:
+        '200':
+          description: Outcome.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SensAIApplyResult'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+components:
+  schemas:
+    SensAIKey:
+      type: object
+      required: [source, object, column, rule_id]
+      properties:
+        source: {type: string, enum: [scan, log]}
+        db_name: {type: string}
+        object: {type: string}
+        column: {type: string}
+        rule_id: {type: string}
+    SensAIPending:
+      type: object
+      properties:
+        pending_suggestions: {type: integer}
+        pending_false_positives: {type: integer}
+        unreviewed: {type: integer}
+        candidates: {type: integer, description: Finding rows (one per rule hit).}
+        decided: {type: integer}
+        candidate_columns: {type: integer, description: Distinct columns (a column hit by several rules counts once). Since 2.0.132.}
+        pending_suggestion_columns: {type: integer, description: Columns with at least one pending finding the assistant did not call wrong. Since 2.0.132.}
+        pending_false_positive_columns: {type: integer, description: Columns whose pending findings are all judged wrong. Since 2.0.132.}
+        scan:
+          type: object
+          properties:
+            statements: {type: integer}
+            objects: {type: integer}
+            from: {type: string, format: date-time}
+            to: {type: string, format: date-time}
+    SensAIQueue:
+      allOf:
+        - $ref: '#/components/schemas/SensAIPending'
+        - type: object
+          properties:
+            groups:
+              type: array
+              description: Dynamic sensitive groups a finding can be added to (built-in first).
+              items: {type: object, additionalProperties: true}
+            suggestions:
+              type: array
+              items: {$ref: '#/components/schemas/SensAIQueueRow'}
+            false_positives:
+              type: array
+              items: {$ref: '#/components/schemas/SensAIQueueRow'}
+    SensAIQueueRow:
+      type: object
+      additionalProperties: true
+      description: |
+        A column. SensitiveFinding fields, `ai` (SensAIVerdict), `group` and `parts` of the leading finding, plus (since 2.0.132) `keys`, `add_keys`,
+        `findings` (every rule that hit the column) and `groups`.
+      properties:
+        keys:
+          type: array
+          description: Every pending finding key of the column (leading finding first).
+          items: {$ref: '#/components/schemas/SensAIKey'}
+        add_keys:
+          type: array
+          description: The keys the add action applies to (findings the assistant did not judge wrong; all keys on a false-positive row).
+          items: {$ref: '#/components/schemas/SensAIKey'}
+        findings:
+          type: array
+          description: Every rule that hit the column, highest level then highest confidence first.
+          items:
+            type: object
+            additionalProperties: true
+            properties:
+              rule_id: {type: string}
+              rule: {type: string}
+              label: {type: string}
+              level: {type: string}
+              score: {type: integer}
+              ai: {type: object, additionalProperties: true}
+              group: {type: object, additionalProperties: true}
+              parts: {type: array, items: {type: object, additionalProperties: true}}
+        groups:
+          type: array
+          description: The distinct suggested groups of add_keys.
+          items: {type: object, additionalProperties: true}
+        group:
+          type: object
+          properties:
+            id: {type: integer}
+            key: {type: string}
+            name: {type: string}
+            name_en: {type: string}
+        parts:
+          type: array
+          items:
+            type: object
+            properties:
+              kind: {type: string, enum: [name, pattern, checksum, context]}
+              value: {type: integer, minimum: 0, maximum: 100}
+              applicable: {type: boolean}
+    SensAISample:
+      type: object
+      properties:
+        source: {type: string}
+        db_name: {type: string}
+        object: {type: string}
+        column: {type: string}
+        rule_id: {type: string}
+        sample: {type: string, description: Masked shape; empty = no sample.}
+        count: {type: integer}
+        reason: {type: string}
+    SensAIApplyResult:
+      type: object
+      properties:
+        applied: {type: integer}
+        added: {type: integer, description: Objects newly pinned into a group.}
+        removed: {type: integer}
+        group: {type: object, additionalProperties: true}
+        errors:
+          type: array
+          description: Per-key errors; `error` is Turkish, `error_en` its English text (since 2.0.132).
+          items: {type: object, additionalProperties: true}
+        undo:
+          type: array
+          items: {type: object, additionalProperties: true}
+    SensAISettings:
+      type: object
+      properties:
+        enabled: {type: boolean}
+        engine: {type: string, enum: [local, active], description: 'local = embedded model only; active = the active large-model provider (local model as fallback).'}
+        samples: {type: string, enum: [none, shape, raw], description: Sample data for a large-model provider (upper limit; the provider's data policy may lower it).}
+        local_samples: {type: string, enum: [none, shape, raw], description: 'Sample data for the embedded local model (default raw; raw also sends up to 5 table rows as context).'}
+        sample_rows: {type: integer, minimum: 1, maximum: 10}
+        batch_size: {type: integer, minimum: 1, maximum: 20}
+        per_minute: {type: integer, minimum: 1, maximum: 120}
+        auto_new:
+          type: boolean
+          default: false
+          description: |
+            2.0.139. Review NEW findings by itself (default off; needs `enabled`). When on, findings first seen after `auto_since` that have
+            no assistant verdict and were never in an automatic run are reviewed in the background in runs of at most `auto_max_items`
+            findings, at most `auto_per_hour` automatic runs per hour, and only while at most `auto_max_queue` requests wait for the local
+            model (local inference is pre-empted by user requests). Runs are created by `system:auto-review` (self-audit
+            `sensitive_ai_review_run_started` with `auto: true`). Results go to the same review queue; nothing is applied automatically.
+        auto_since: {type: string, format: date-time, readOnly: true, description: 'Set by the server when auto_new is switched on; findings first seen earlier are left for a person.'}
+        auto_max_items: {type: integer, minimum: 1, maximum: 200, default: 40}
+        auto_per_hour: {type: integer, minimum: 1, maximum: 12, default: 2}
+        auto_max_queue: {type: integer, minimum: 0, maximum: 24, default: 2}
+        updated_at: {type: string, format: date-time}
+        updated_by: {type: string}
+    SensAIRun:
+      type: object
+      properties:
+        id: {type: integer, format: int64}
+        status: {type: string, enum: [queued, running, done, cancelled, failed]}
+        scope: {type: object, additionalProperties: true}
+        engine: {type: string}
+        sample_mode: {type: string, enum: [none, shape, raw]}
+        provider: {type: string}
+        policy: {type: string}
+        total: {type: integer}
+        done: {type: integer}
+        failed: {type: integer}
+        external_calls: {type: integer}
+        local_calls: {type: integer}
+        error: {type: string}
+        created_by: {type: string}
+        created_at: {type: string, format: date-time}
+        started_at: {type: string, format: date-time}
+        finished_at: {type: string, format: date-time}
+        cancel_requested: {type: boolean}
+    SensAIVerdict:
+      type: object
+      properties:
+        confidence: {type: integer}
+        verdict: {type: string, enum: [correct, review, wrong]}
+        suggested_label: {type: string}
+        reason: {type: string, description: 'Plain text: the model text of a legacy single-language row, or the English reason of a bilingual row.'}
+        reason_tr: {type: string, description: 'Turkish reason (rows written since 2.0.120; empty on legacy rows).'}
+        reason_en: {type: string, description: 'English reason (rows written since 2.0.120; empty on legacy rows).'}
+        reason_legacy: {type: boolean, description: 'True for a single-language row written before 2.0.120; clients build a localized reason from the score parts and show `reason` on hover.'}
+        reason_lang: {type: string, enum: [tr, en], description: 'Language of `reason` (detected for legacy rows).'}
+        engine: {type: string, enum: [local, external]}
+        model: {type: string}
+        sample_mode: {type: string}
+        run_id: {type: integer, format: int64}
+        reviewed_at: {type: string, format: date-time}
+        decision: {type: string, enum: ['', confirmed, false_positive]}
+        decided_by: {type: string}
+        decided_at: {type: string, format: date-time}
+    SensAIStatus:
+      type: object
+      properties:
+        settings: {$ref: '#/components/schemas/SensAISettings'}
+        enterprise: {type: boolean}
+        local_mode: {type: string}
+        external:
+          type: object
+          properties:
+            provider: {type: string}
+            kind: {type: string}
+            model: {type: string}
+            policy: {type: string}
+            mode: {type: string}
+        active: {$ref: '#/components/schemas/SensAIRun'}
+        last: {$ref: '#/components/schemas/SensAIRun'}
+        summary:
+          type: object
+          properties:
+            total: {type: integer}
+            unreviewed: {type: integer}
+            buckets: {type: object, additionalProperties: {type: integer}}
+            by_label: {type: object, additionalProperties: {type: object, additionalProperties: {type: integer}}}
+            decided: {type: object, additionalProperties: {type: integer}}
