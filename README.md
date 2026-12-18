@@ -99,6 +99,31 @@ Edition marks: **Community** is a free, complete and production-ready product fo
 Community edition, and a licence key turns on the Enterprise capabilities in about a minute (no reinstall, data and settings are
 kept). Get it from [qubesight.io](https://qubesight.io): the package for Linux servers, or the AWS and Azure machine images.
 
+### Installation
+
+Run one of these on the Linux server. Each one installs the same official package; pick the tool you already have.
+
+**1. npx** (Node.js 20 or newer). Starts the browser installer and prints a link; open it and follow the steps:
+
+```bash
+sudo npx qubesight install -- --web
+```
+
+To install from the terminal instead, leave out `-- --web`: `sudo npx qubesight install`.
+
+**2. pip** (Python 3.9 or newer, with OpenSSL 3):
+
+```bash
+sudo pipx run qubesight install          # or: pip install qubesight && sudo qubesight install
+```
+
+Add `-- --web` for the browser installer (it needs Node.js 20 or newer on the server).
+
+Both launchers download the package, check its checksum and the release signature, and start the installer. If the check
+fails, nothing is run.
+
+**3. Download and install by hand** (no Node.js or Python needed):
+
 ```bash
 curl -fLO https://updates.qubesight.io/install/qubesight-latest.tar.gz
 curl -fLO https://updates.qubesight.io/install/qubesight-latest.tar.gz.sha256
@@ -106,26 +131,18 @@ curl -fLO https://updates.qubesight.io/install/qubesight-latest.tar.gz.sha256.si
 sha256sum -c qubesight-latest.tar.gz.sha256
 ```
 
-Or let the launcher do it: it downloads the same package, checks the checksum and the release signature, and starts the
-installer. Run it on the Linux server:
+Then verify the signature, unpack and run `./install.sh`: see the
+[on-premises installation guide](https://qubesight.io/docs/installation/on-premises/). The address always serves the newest
+release (`https://updates.qubesight.io/install/latest.json` names it).
 
-```bash
-sudo npx qubesight install        # Node.js 20 or newer
-sudo pipx run qubesight install   # Python 3.9 or newer, with OpenSSL 3
-```
+**In the cloud**, start from the ready machine image instead:
 
-To install from the browser instead of the terminal, add `-- --web`. The launcher then starts the web installer and prints a
-link; open it in your browser and follow the steps there. The web installer needs Node.js 20 or newer on the server:
+| Cloud | How | Guide |
+|---|---|---|
+| AWS | AMI and CloudFormation, from AWS Marketplace | [AWS installation guide](https://qubesight.io/docs/installation/aws/) |
+| Microsoft Azure | Virtual machine image, from Azure Marketplace | [Azure installation guide](https://qubesight.io/docs/installation/azure/) |
 
-```bash
-sudo npx qubesight install -- --web
-sudo pipx run qubesight install -- --web
-```
-
-The address always serves the newest release (`https://updates.qubesight.io/install/latest.json` names it). How to verify the
-signature and install: [on-premises installation guide](https://qubesight.io/docs/installation/on-premises/) (all guides:
-[qubesight.io/docs](https://qubesight.io/docs/)).
-The package installs with one command (`./install.sh`, or the browser installer) and updates itself from signed patches.
+All guides: [qubesight.io/docs](https://qubesight.io/docs/). After installation QubeSight updates itself from signed patches.
 
 **Building from source is for those who want to inspect or change the code.** It gives the Community edition. The steps below
 build and start it from this repository.
