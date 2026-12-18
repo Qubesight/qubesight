@@ -336,6 +336,9 @@ services:
       # The address Guardium sends traps to: the LAN IP of the host (install.sh detects it). The container's own address is not reachable from Guardium; if empty or
       # "localhost" the control-plane does not choose the address automatically and asks for the field on the Guardium -> Live Stream (SNMP) screen to be filled in.
       - QUBESIGHT_PUBLIC_HOST=${QUBESIGHT_PUBLIC_HOST:-}
+      # The install directory on the host. The cluster first-node step reads it; without it the control-plane assumed /opt/qubesight and refused
+      # an installation in any other directory (for example the one the npm/PyPI launcher unpacks).
+      - QUBESIGHT_HOST_DIR=${QUBESIGHT_HOST_DIR:-}
       # Log ingest virtual IP (install.sh --vip): the default of the Guardium SNMP target, the address used when forming the cluster, the status probe.
       - QUBESIGHT_INGEST_VIP=${QUBESIGHT_INGEST_VIP:-}
       - QUBESIGHT_INGEST_VIP_PREFIX=${QUBESIGHT_INGEST_VIP_PREFIX:-}
